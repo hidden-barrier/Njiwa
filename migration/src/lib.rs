@@ -1,6 +1,12 @@
 pub use sea_orm_migration::prelude::*;
 
 mod m20261015_063540_create_table;
+mod m20261027_081633_add_role_to_users;
+mod m20261027_084546_create_products;
+mod m20261027_105332_create_product_images;
+mod m20261027_135502_create_cart_items;
+mod m20261028_065651_create_orders;
+mod m20261028_095907_create_payments;
 
 pub struct Migrator;
 
@@ -9,6 +15,12 @@ impl MigratorTrait for Migrator {
     fn migrations() -> Vec<Box<dyn MigrationTrait>> {
         vec![
             Box::new(m20261015_063540_create_table::Migration),
+            Box::new(m20261027_081633_add_role_to_users::Migration),
+            Box::new(m20261027_084546_create_products::Migration),
+            Box::new(m20261027_105332_create_product_images::Migration),
+            Box::new(m20261027_135502_create_cart_items::Migration),
+            Box::new(m20261028_065651_create_orders::Migration),
+            Box::new(m20261028_095907_create_payments::Migration),
         ]
     }
 }

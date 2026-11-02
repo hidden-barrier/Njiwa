@@ -1,28 +1,134 @@
-use serde::{Serialize, Deserialize};
+use serde::{Deserialize, Serialize};
 
 #[derive(Deserialize)]
 pub struct Login {
-    email: String,
-    password: String,
+    pub email: String,
+    pub password: String,
 }
 
 #[derive(Deserialize)]
 pub struct Signup {
-    username: String,
-    firstname: String,
-    lastname: String,
-    phone: String,
-    email: String,
-    password: String,
+    pub username: String,
+    pub firstname: String,
+    pub lastname: String,
+    pub phone: String,
+    pub email: String,
+    pub password: String,
 }
 
 #[derive(Serialize, Deserialize)]
 pub struct Claims {
-    sub: i32,
-    exp: usize,
+    pub sub: i32,
+    pub exp: usize,
 }
 
 #[derive(Serialize)]
 pub struct LoginResponse {
-    token: String,
+    pub token: String,
+}
+
+#[derive(Deserialize)]
+pub struct CreateProduct {
+    pub name: String,
+    pub description: Option<String>,
+    pub price: i64,
+}
+
+#[derive(Serialize)]
+pub struct ProductCreated {
+    pub id: i32,
+}
+
+#[derive(Serialize)]
+pub struct ImageUploaded {
+    pub id: i32,
+    pub filename: String,
+}
+
+#[derive(Deserialize)]
+pub struct ProductSearch {
+    pub q: Option<String>,
+    pub limit: Option<u64>,
+    pub offset: Option<u64>,
+}
+
+#[derive(Serialize)]
+pub struct ProductView {
+    pub id: i32,
+    pub name: String,
+    pub description: Option<String>,
+    pub price: i64,
+    pub images: Vec<String>,
+}
+
+#[derive(Deserialize)]
+pub struct AddToCart {
+    pub product_id: i32,
+    pub quantity: Option<i32>,
+}
+
+#[derive(Serialize)]
+pub struct CartLine {
+    pub product_id: i32,
+    pub name: String,
+    pub price: i64,
+    pub quantity: i32,
+    pub line_total: i64,
+    pub image: Option<String>,
+}
+
+#[derive(Serialize)]
+pub struct CartView {
+    pub items: Vec<CartLine>,
+    pub total: i64,
+}
+
+#[derive(Deserialize)]
+pub struct UpdateCartItem {
+    pub quantity: i32,
+}
+
+#[derive(Serialize)]
+pub struct CheckoutResponse {
+    pub order_id: i32,
+    pub total: i64,
+}
+
+#[derive(Serialize)]
+pub struct OrderSummary {
+    pub id: i32,
+    pub total: i64,
+    pub status: String,
+    pub created_at: String,
+}
+
+#[derive(Serialize)]
+pub struct OrderLine {
+    pub product_id: Option<i32>,
+    pub name: String,
+    pub unit_price: i64,
+    pub quantity: i32,
+    pub line_total: i64,
+}
+
+#[derive(Serialize)]
+pub struct OrderDetail {
+    pub id: i32,
+    pub total: i64,
+    pub status: String,
+    pub created_at: String,
+    pub items: Vec<OrderLine>,
+}
+
+#[derive(Deserialize)]
+pub struct PayRequest {
+    pub provider: String,
+    pub phone: String,
+}
+
+#[derive(Serialize)]
+pub struct PayResponse {
+    pub payment_id: i32,
+    pub reference: String,
+    pub status: String,
 }
