@@ -1,0 +1,277 @@
+use gloo_net::http::Request;
+use serde::{Deserialize, Serialize};
+
+use crate::config::API;
+
+#[derive(Serialize)]
+struct LoginBody {
+    email: String,
+    password: String,
+}
+
+#[derive(Deserialize)]
+struct LoginResp {
+    token: String,
+}
+
+#[derive(Serialize)]
+pub struct SignupBody {
+    pub username: String,
+    pub firstname: String,
+    pub lastname: String,
+    pub phone: String,
+    pub email: String,
+    pub password: String,
+}
+
+#[derive(Clone, Deserialize)]
+pub struct Product {
+    pub id: i32,
+    pub name: String,
+    pub price: i64,
+    pub images: Vec<String>,
+}
+
+pub async fn login_request(email: String, password: String) -> Result<String, String> {
+    let res = Request::post(&format!("{API}/login"))
+        .json(&LoginBody { email, password })
+        .map_err(|e| e.to_string())?
+        .send()
+        .await
+        .map_err(|_| "Can't reach the server".to_string())?;
+
+    match res.status() {
+        200 => res
+            .json::<LoginResp>()
+            .await
+            .map(|r| r.token)
+            .map_err(|_| "Unexpected response".to_string()),
+        401 => Err("Wrong email or password".to_string()),
+        _ => Err("Something went wrong".to_string()),
+    }
+}
+
+pub async fn signup_request(body: SignupBody) -> Result<(), String> {
+    let res = Request::post(&format!("{API}/signup"))
+        .json(&body)
+        .map_err(|e| e.to_string())?
+        .send()
+        .await
+        .map_err(|_| "Can't reach the server".to_string())?;
+
+    match res.status() {
+        201 => Ok(()),
+        409 => Err("That username or email is already taken".to_string()),
+        _ => Err("Something went wrong".to_string()),
+    }
+}
+
+pub async fn fetch_products(q: String) -> Vec<Product> {
+    let url = format!("{API}/products");
+    match Request::get(&url).query([("q", q.as_str())]).send().await {
+        Ok(res) => res.json::<Vec<Product>>().await.unwrap_or_default(),
+        Err(_) => Vec::new(),
+    }
+}
+
+#[derive(Serialize)]
+struct AddToCartBody {
+    product_id: i32,
+    quantity: i32,
+}
+
+pub enum ApiError {
+    Unauthorized,
+    Failed(String),
+}
+
+pub async fn add_to_cart_request(token: &str, product_id: i32) -> Result<(), ApiError> {
+    let res = Request::post(&format!("{API}/cart"))
+    .header("Authorization", &format!("Bearer {token}"))
+    .json(&AddToCartBody {product_id, quantity: 1})
+    .map_err(|e| ApiError::Failed(e.to_string()))?
+    .send()
+    .await
+    .map_err(|_| ApiError::Failed("Can't reach the server".to_string()))?;
+
+    match res.status() {
+        200 => Ok(()),
+        401 => Err(ApiError::Unauthorized),
+        403 => Err(ApiError::Failed("That's your own product".to_string())),
+        404 => Err(ApiError::Failed("Product no longer exists".to_string())),
+        _ => Err(ApiError::Failed("Something went wrong".to_string())),
+    }
+} 
+
+#[derive(Clone, Deserialize)]
+pub struct CartLine {
+    pub product_id: i32,
+    pub name: String,
+    pub price: i64,
+    pub quantity: i32,
+    pub line_total: i64,
+    pub image: Option<String>,
+}
+
+#[derive(Clone, Default, Deserialize)]
+pub struct CartView {
+    pub items: Vec<CartLine>,
+    pub total: i64,
+}
+
+#[derive(Serialize)]
+struct QuantityBody {
+    quantity: i32,
+}
+
+#[derive(Deserialize)]
+struct CheckoutResp {
+    order_ids: Vec<i32>,
+}
+
+fn bearer(token: &str) -> String {
+    format!("Bearer {token}")
+}
+
+fn failed(status: u16) -> ApiError {
+    match status {
+         401 => ApiError::Unauthorized,
+         404 => ApiError::Failed("Item not found".to_string()),
+         s => ApiError::Failed(format!("Something went wrong(({s})")),
+    }
+}
+
+fn unreachable() -> ApiError {
+    ApiError::Failed("Can't reach the server".to_string())
+}
+
+pub async fn fetch_cart(token: &str) -> Result<CartView, ApiError> {
+    let res = Request::get(&format!("{API}/cart"))
+    .header("Authorization", &bearer(token))
+    .send()
+    .await
+    .map_err(|_| unreachable())?;
+
+    if res.status() != 200 {
+        return Err(failed(res.status()));
+    }
+    res.json::<CartView>()
+    .await
+    .map_err(|_| ApiError::Failed("unexpected response".to_string()))
+}
+
+pub async fn set_quantity(token: &str, product_id: i32, quantity: i32) -> Result<(), ApiError> {
+    let res = Request::put(&format!("{API}/cart/{product_id}"))
+    .header("Authorization", &bearer(token))
+    .json(&QuantityBody {quantity})
+    .map_err(|e| ApiError::Failed(e.to_string()))?
+    .send()
+    .await
+    .map_err(|_| unreachable())?;
+
+    if res.ok() {Ok(())} else {Err(failed(res.status()))}
+}
+
+pub async fn remove_item(token: &str, product_id: i32) -> Result<(), ApiError> {
+    let res = Request::delete(&format!("{API}/cart/{product_id}"))
+    .header("Authorization", &bearer(token))
+    .send()
+    .await
+    .map_err(|_| unreachable())?;
+
+    if res.ok() {Ok(())} else {Err(failed(res.status()))}
+}
+
+pub async fn checkout_request(token: &str) -> Result<usize, ApiError> {
+    let res = Request::post(&format!("{API}/checkout"))
+    .header("Authorization", &bearer(token))
+    .send()
+    .await
+    .map_err(|_| unreachable())?;
+
+    match res.status() {
+        201 => res
+        .json::<CheckoutResp>()
+        .await
+        .map(|r| r.order_ids.len())
+        .map_err(|_| ApiError::Failed("Unexpected response".to_string())),
+        400 => Err(ApiError::Failed("Your cart is empty".to_string())),
+        s => Err(failed(s)),
+    }
+}
+
+#[derive(Clone, Deserialize)]
+pub struct Contact {
+    pub name: String,
+    pub phone: String,
+}
+
+#[derive(Clone, Deserialize)]
+pub struct OrderLine {
+    pub name: String,
+    pub quantity: i32,
+    pub line_total: i64,
+}
+
+#[derive(Clone, Deserialize)]
+pub struct Order {
+    pub id: i32,
+    pub total: i64,
+    pub status: String,
+    pub created_at: String,
+    pub contact: Contact,
+    pub items: Vec<OrderLine>,
+}
+
+pub async fn fetch_orders(token: &str, path: &str) -> Result<Vec<Order>, ApiError> {
+    let res = Request::get(&format!("{API}{path}"))
+        .header("Authorization", &bearer(token))
+        .send()
+        .await
+        .map_err(|_| unreachable())?;
+
+    if res.status() != 200 {
+        return Err(failed(res.status()));
+    }
+    res.json::<Vec<Order>>()
+        .await
+        .map_err(|_| ApiError::Failed("Unexpected response".to_string()))
+}
+
+pub async fn cancel_order_request(token: &str, order_id: i32) -> Result<(), ApiError> {
+    let res = Request::post(&format!("{API}/orders/{order_id}/cancel"))
+        .header("Authorization", &bearer(token))
+        .send()
+        .await
+        .map_err(|_| unreachable())?;
+
+    match res.status() {
+        200 => Ok(()),
+        409 => Err(ApiError::Failed("This order is already closed".to_string())),
+        s => Err(failed(s)),
+    }
+}
+#[derive(Serialize)]
+struct StatusBody<'a> {
+    status: &'a str,
+}
+
+pub async fn set_order_status_request(
+    token: &str,
+    order_id: i32,
+    status: &str,
+) -> Result<(), ApiError> {
+    let res = Request::put(&format!("{API}/seller/orders/{order_id}"))
+        .header("Authorization", &bearer(token))
+        .json(&StatusBody { status })
+        .map_err(|e| ApiError::Failed(e.to_string()))?
+        .send()
+        .await
+        .map_err(|_| unreachable())?;
+
+    match res.status() {
+        200 => Ok(()),
+        409 => Err(ApiError::Failed("This order is already closed".to_string())),
+        s => Err(failed(s)),
+    }
+}

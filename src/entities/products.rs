@@ -7,7 +7,7 @@ use sea_orm::entity::prelude::*;
 pub struct Model {
     #[sea_orm(primary_key)]
     pub id: i32,
-    pub admin_id: i32,
+    pub seller_id: i32,
     pub name: String,
     #[sea_orm(column_type = "Text", nullable)]
     pub description: Option<String>,
@@ -25,7 +25,7 @@ pub enum Relation {
     ProductImages,
     #[sea_orm(
         belongs_to = "super::users::Entity",
-        from = "Column::AdminId",
+        from = "Column::SellerId",
         to = "super::users::Column::Id",
         on_update = "NoAction",
         on_delete = "Cascade"

@@ -11,10 +11,10 @@ use uuid::Uuid;
 
 use crate::entities::{product_images, products};
 use crate::models::{CreateProduct, ProductCreated, ProductSearch, ProductView};
-use crate::{auth::AdminUser, models::ImageUploaded};
+use crate::{auth::AuthUser, models::ImageUploaded};
 
 pub async fn create_product(
-    AdminUser(admin_id): AdminUser,
+    AuthUser(seller_id): AuthUser,
     State(conn): State<DatabaseConnection>,
     Json(p): Json<CreateProduct>,
 ) -> Result<(StatusCode, Json<ProductCreated>), StatusCode> {
@@ -23,7 +23,7 @@ pub async fn create_product(
     }
 
     let new_product = products::ActiveModel {
-        admin_id: Set(admin_id),
+        seller_id: Set(seller_id),
         name: Set(p.name),
         description: Set(p.description),
         price: Set(p.price),
@@ -38,7 +38,7 @@ pub async fn create_product(
     Ok((StatusCode::CREATED, Json(ProductCreated { id: saved.id })))
 }
 pub async fn upload_image(
-    AdminUser(admin_id): AdminUser,
+    AuthUser(user_id): AuthUser,
     State(conn): State<DatabaseConnection>,
     Path(product_id): Path<i32>,
     mut multipart: Multipart,
@@ -50,7 +50,7 @@ pub async fn upload_image(
         .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?
         .ok_or(StatusCode::NOT_FOUND)?;
 
-    if product.admin_id != admin_id {
+    if product.seller_id != user_id {
         return Err(StatusCode::FORBIDDEN);
     }
 

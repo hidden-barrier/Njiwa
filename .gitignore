@@ -1,2 +1,4 @@
 /target
 .env
+web/target
+web/dist

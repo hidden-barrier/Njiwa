@@ -11,6 +11,8 @@ pub struct Model {
     pub total: i64,
     pub status: String,
     pub created_at: DateTimeWithTimeZone,
+    pub seller_id: i32,
+    pub payment_reference: Option<String>,
 }
 
 #[derive(Copy, Clone, Debug, EnumIter, DeriveRelation)]

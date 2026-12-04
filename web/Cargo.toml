@@ -1,0 +1,12 @@
+[package]
+name = "web"
+version = "0.1.0"
+edition = "2024"
+
+[dependencies]
+gloo-net = "0.7.0"
+gloo-storage = "0.4.0"
+leptos = { version = "0.8.23", features = ["csr"] }
+leptos_router = "0.8.17"
+serde = { version = "1.0.229", features = ["derive"] }
+tower-http = { version = "0.7.1", features = ["cors"] }

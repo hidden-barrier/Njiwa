@@ -1,0 +1,26 @@
+use leptos::prelude::*;
+use leptos_router::components::{Route, Router, Routes};
+use leptos_router::path;
+
+use crate::auth::Auth;
+use crate::components::Header;
+use crate::pages::{Home, LoginPage, SignupPage, CartPage, OrdersPage, SalesPage};
+
+#[component]
+pub fn App() -> impl IntoView {
+    provide_context(Auth::load());
+
+    view! {
+        <Router>
+            <Header />
+            <Routes fallback=|| view! { <p class="empty">"Page not found."</p> }>
+                <Route path=path!("/") view=Home />
+                <Route path=path!("/login") view=LoginPage />
+                <Route path=path!("/signup") view=SignupPage />
+                <Route path=path!("/cart") view=CartPage />
+                <Route path=path!("/orders") view=OrdersPage />
+                <Route path=path!("/sales") view=SalesPage />
+            </Routes>
+        </Router>
+    }
+}

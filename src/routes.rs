@@ -2,17 +2,24 @@ use axum::{
     Router,
     extract::DefaultBodyLimit,
     routing::{post, put, get},
+    http::{header::{AUTHORIZATION, CONTENT_TYPE}, Method},
 };
 use sea_orm::DatabaseConnection;
 use tower_http::services::ServeDir;
+use tower_http::cors::{Any, CorsLayer};
 
 use crate::handlers::cart::{add_to_cart, get_cart, remove_from_cart, update_cart_item};
 use crate::handlers::products::{create_product, search_products, upload_image};
 use crate::handlers::users::{login, signup};
-use crate::handlers::orders::{checkout, list_orders, get_order};
-use crate::handlers::payments::pay_order;
+use crate::handlers::orders::{
+    cancel_order, checkout, list_orders, seller_orders, set_order_status,
+};
 
 pub fn app(conn: DatabaseConnection) -> Router {
+    let cors = CorsLayer::new()
+    .allow_origin(Any)
+    .allow_methods([Method::GET, Method::POST, Method::PUT, Method::DELETE])
+    .allow_headers([AUTHORIZATION, CONTENT_TYPE]);
     Router::new()
         .route("/login", post(login))
         .route("/signup", post(signup))
@@ -21,7 +28,6 @@ pub fn app(conn: DatabaseConnection) -> Router {
             "/products/{id}/images",
             post(upload_image).layer(DefaultBodyLimit::max(5 * 1024 * 1024)),
         )
-        .nest_service("/uploads", ServeDir::new("uploads"))
         .route("/cart", post(add_to_cart).get(get_cart))
         .route(
             "/cart/{product_id}",
@@ -29,7 +35,10 @@ pub fn app(conn: DatabaseConnection) -> Router {
         )
         .route("/checkout", post(checkout))
         .route("/orders", get(list_orders))
-        .route("/orders/{id}", get(get_order))
-        .route("/orders/{id}/pay", post(pay_order))
+        .route("/orders/{id}/cancel", post(cancel_order))
+        .route("/seller/orders", get(seller_orders))
+        .route("/seller/orders/{id}", put(set_order_status))
+        .nest_service("/uploads", ServeDir::new("uploads"))
         .with_state(conn)
+        .layer(cors)
 }

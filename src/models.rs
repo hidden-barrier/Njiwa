@@ -90,16 +90,13 @@ pub struct UpdateCartItem {
 
 #[derive(Serialize)]
 pub struct CheckoutResponse {
-    pub order_id: i32,
-    pub total: i64,
+    pub order_ids: Vec<i32>,
 }
 
 #[derive(Serialize)]
-pub struct OrderSummary {
-    pub id: i32,
-    pub total: i64,
-    pub status: String,
-    pub created_at: String,
+pub struct Contact {
+    pub name: String,
+    pub phone: String,
 }
 
 #[derive(Serialize)]
@@ -117,9 +114,14 @@ pub struct OrderDetail {
     pub total: i64,
     pub status: String,
     pub created_at: String,
+    pub contact: Contact,
     pub items: Vec<OrderLine>,
 }
 
+#[derive(Deserialize)]
+pub struct SetStatus {
+    pub status: String,
+}
 #[derive(Deserialize)]
 pub struct PayRequest {
     pub provider: String,

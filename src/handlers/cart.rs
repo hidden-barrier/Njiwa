@@ -58,6 +58,16 @@ pub async fn add_to_cart(
         }
     }
 
+    let product = products::Entity::find_by_id(body.product_id)
+    .one(&conn)
+    .await
+    .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?
+    .ok_or(StatusCode::NOT_FOUND)?;
+
+    if product.seller_id == user_id {
+        return Err(StatusCode::FORBIDDEN);
+    }
+
     Ok(StatusCode::OK)
 }
 
