@@ -3,6 +3,8 @@
 pub mod prelude;
 
 pub mod cart_items;
+pub mod conversations;
+pub mod messages;
 pub mod order_items;
 pub mod orders;
 pub mod payments;

@@ -9,6 +9,8 @@ mod m20261028_065651_create_orders;
 mod m20261028_095907_create_payments;
 mod m20261105_112918_rename_admin_to_seller;
 mod m20261105_120245_marketplace_payments;
+mod m20261206_133612_chat;
+mod m20261206_143702_read_markers;
 
 pub struct Migrator;
 
@@ -25,6 +27,8 @@ impl MigratorTrait for Migrator {
             Box::new(m20261028_095907_create_payments::Migration),
             Box::new(m20261105_112918_rename_admin_to_seller::Migration),
             Box::new(m20261105_120245_marketplace_payments::Migration),
+            Box::new(m20261206_133612_chat::Migration),
+            Box::new(m20261206_143702_read_markers::Migration),
         ]
     }
 }

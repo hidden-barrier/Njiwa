@@ -447,3 +447,130 @@ pub async fn fetch_product(id: i32) -> Result<ProductDetail, ApiError> {
         s => Err(failed(s)),
     }
 }
+#[derive(Clone, Deserialize)]
+pub struct Message {
+    pub id: i32,
+    pub mine: bool,
+    pub body: String,
+    pub created_at: String,
+}
+
+#[derive(Clone, Deserialize)]
+pub struct ChatView {
+    pub product_id: i32,
+    pub product_name: String,
+    pub product_price: i64,
+    pub other_name: String,
+    pub i_am_seller: bool,
+    pub messages: Vec<Message>,
+}
+
+#[derive(Deserialize)]
+struct ChatStartedResp {
+    conversation_id: i32,
+}
+
+#[derive(Serialize)]
+struct MessageBody<'a> {
+    body: &'a str,
+}
+
+pub async fn start_chat_request(token: &str, product_id: i32) -> Result<i32, ApiError> {
+    let res = Request::post(&format!("{API}/products/{product_id}/chat"))
+        .header("Authorization", &bearer(token))
+        .send()
+        .await
+        .map_err(|_| unreachable())?;
+
+    match res.status() {
+        200 => res
+            .json::<ChatStartedResp>()
+            .await
+            .map(|r| r.conversation_id)
+            .map_err(|_| ApiError::Failed("Unexpected response".to_string())),
+        403 => Err(ApiError::Failed("That's your own product".to_string())),
+        404 => Err(ApiError::Failed("Product not found".to_string())),
+        s => Err(failed(s)),
+    }
+}
+
+pub async fn fetch_chat(token: &str, id: i32, after: i32) -> Result<ChatView, ApiError> {
+    let res = Request::get(&format!("{API}/chats/{id}?after={after}"))
+        .header("Authorization", &bearer(token))
+        .send()
+        .await
+        .map_err(|_| unreachable())?;
+
+    match res.status() {
+        200 => res
+            .json::<ChatView>()
+            .await
+            .map_err(|_| ApiError::Failed("Unexpected response".to_string())),
+        404 => Err(ApiError::Failed("Chat not found".to_string())),
+        s => Err(failed(s)),
+    }
+}
+
+pub async fn send_message_request(token: &str, id: i32, body: &str) -> Result<(), ApiError> {
+    let res = Request::post(&format!("{API}/chats/{id}/messages"))
+        .header("Authorization", &bearer(token))
+        .json(&MessageBody { body })
+        .map_err(|e| ApiError::Failed(e.to_string()))?
+        .send()
+        .await
+        .map_err(|_| unreachable())?;
+
+    match res.status() {
+        201 => Ok(()),
+        400 => Err(ApiError::Failed(
+            "Message can't be empty or over 1000 characters".to_string(),
+        )),
+        404 => Err(ApiError::Failed("Chat not found".to_string())),
+        s => Err(failed(s)),
+    }
+}
+#[derive(Clone, Deserialize)]
+pub struct ChatSummary {
+    pub id: i32,
+    pub product_name: String,
+    pub other_name: String,
+    pub last_message: Option<String>,
+    pub last_at: String,
+    pub unread: u64,
+}
+
+#[derive(Deserialize)]
+struct UnreadResp {
+    unread: u64,
+}
+
+pub async fn fetch_chats(token: &str) -> Result<Vec<ChatSummary>, ApiError> {
+    let res = Request::get(&format!("{API}/chats"))
+        .header("Authorization", &bearer(token))
+        .send()
+        .await
+        .map_err(|_| unreachable())?;
+
+    if res.status() != 200 {
+        return Err(failed(res.status()));
+    }
+    res.json::<Vec<ChatSummary>>()
+        .await
+        .map_err(|_| ApiError::Failed("Unexpected response".to_string()))
+}
+
+pub async fn fetch_unread(token: &str) -> Result<u64, ApiError> {
+    let res = Request::get(&format!("{API}/chats/unread"))
+        .header("Authorization", &bearer(token))
+        .send()
+        .await
+        .map_err(|_| unreachable())?;
+
+    if res.status() != 200 {
+        return Err(failed(res.status()));
+    }
+    res.json::<UnreadResp>()
+        .await
+        .map(|r| r.unread)
+        .map_err(|_| ApiError::Failed("Unexpected response".to_string()))
+}

@@ -16,6 +16,7 @@ use crate::handlers::users::{login, signup};
 use crate::handlers::orders::{
     cancel_order, checkout, list_orders, seller_orders, set_order_status,
 };
+use crate::handlers::chat::{get_chat, list_chats, send_message, start_chat, unread_count};
 
 pub fn app(conn: DatabaseConnection) -> Router {
     let cors = CorsLayer::new()
@@ -42,6 +43,11 @@ pub fn app(conn: DatabaseConnection) -> Router {
         .route("/orders/{id}/cancel", post(cancel_order))
         .route("/seller/orders", get(seller_orders))
         .route("/seller/orders/{id}", put(set_order_status))
+        .route("/products/{id}/chat", post(start_chat))
+        .route("/chats", get(list_chats))
+        .route("/chats/{id}", get(get_chat))
+        .route("/chats/{id}/messages", post(send_message))
+        .route("/chats/unread", get(unread_count))
         .nest_service("/uploads", ServeDir::new("uploads"))
         .with_state(conn)
         .layer(cors)

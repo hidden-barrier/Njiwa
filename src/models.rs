@@ -147,3 +147,56 @@ pub struct ProductDetail {
     pub images: Vec<String>,
     pub seller_name: String,
 }
+
+#[derive(Serialize)]
+pub struct ChatStarted {
+    pub conversation_id: i32,
+}
+
+#[derive(Deserialize)]
+pub struct SendMessage {
+    pub body: String,
+}
+
+#[derive(Deserialize)]
+pub struct MessagesQuery {
+    pub after: Option<i32>,
+}
+
+#[derive(Serialize)]
+pub struct MessageView {
+    pub id: i32,
+    pub mine: bool,
+    pub body: String,
+    pub offer_price: Option<i64>,
+    pub offer_status: Option<String>,
+    pub created_at: String,
+}
+
+#[derive(Serialize)]
+pub struct ChatView {
+    pub id: i32,
+    pub product_id: i32,
+    pub product_name: String,
+    pub product_price: i64,
+    pub agreed_price: Option<i64>,
+    pub other_name: String,
+    pub i_am_seller: bool,
+    pub messages: Vec<MessageView>,
+}
+
+#[derive(Serialize)]
+pub struct ChatSummary {
+    pub id: i32,
+    pub product_id: i32,
+    pub product_name: String,
+    pub other_name: String,
+    pub last_message: Option<String>,
+    pub last_at: String,
+    pub unread: u64,
+}
+
+#[derive(Serialize)]
+pub struct UnreadCount {
+    pub unread: u64,
+}

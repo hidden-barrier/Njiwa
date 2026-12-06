@@ -23,3 +23,5 @@ impl Auth {
         self.0.get_untracked()
     }
 }
+#[derive(Clone, Copy)]
+pub struct Unread(pub RwSignal<u64>);

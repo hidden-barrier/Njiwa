@@ -19,3 +19,9 @@ pub fn status_label(s: &str) -> &'static str {
         _ => "Unknown",
     }
 }
+// "2026-12-06T13:57:36.114632+00:00" -> local time like "15:57"
+pub fn clock(rfc3339: &str) -> String {
+    let base = rfc3339.get(..19).unwrap_or(rfc3339);
+    let d = js_sys::Date::new(&wasm_bindgen::JsValue::from_str(&format!("{base}Z")));
+    format!("{:02}:{:02}", d.get_hours(), d.get_minutes())
+}

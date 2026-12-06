@@ -7,6 +7,8 @@ mod sales;
 mod sell;
 mod listings;
 mod product;
+mod chat;
+mod inbox;
 
 pub use home::Home;
 pub use login::LoginPage;
@@ -17,3 +19,5 @@ pub use sales::SalesPage;
 pub use sell::SellPage;
 pub use listings::ListingsPage;
 pub use product::ProductPage;
+pub use chat::ChatPage;
+pub use inbox::InboxPage;
