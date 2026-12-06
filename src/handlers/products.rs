@@ -1,6 +1,6 @@
 use axum::{
     Json,
-    extract::{Multipart, Path, Query, State, multipart},
+    extract::{Multipart, Path, Query, State},
     http::StatusCode,
 };
 use sea_orm::{
@@ -142,4 +142,106 @@ pub async fn search_products(
         .collect();
 
     Ok(Json(result))
+}
+// attach image paths to a list of products
+async fn with_images(
+    conn: &DatabaseConnection,
+    found: Vec<products::Model>,
+) -> Result<Vec<ProductView>, StatusCode> {
+    let ids: Vec<i32> = found.iter().map(|p| p.id).collect();
+    let images = product_images::Entity::find()
+        .filter(product_images::Column::ProductId.is_in(ids))
+        .order_by_asc(product_images::Column::Id)
+        .all(conn)
+        .await
+        .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
+
+    Ok(found
+        .into_iter()
+        .map(|p| ProductView {
+            images: images
+                .iter()
+                .filter(|i| i.product_id == p.id)
+                .map(|i| format!("/uploads/{}", i.filename))
+                .collect(),
+            id: p.id,
+            name: p.name,
+            description: p.description,
+            price: p.price,
+        })
+        .collect())
+}
+
+pub async fn my_products(
+    AuthUser(user_id): AuthUser,
+    State(conn): State<DatabaseConnection>,
+) -> Result<Json<Vec<ProductView>>, StatusCode> {
+    let found = products::Entity::find()
+        .filter(products::Column::SellerId.eq(user_id))
+        .order_by_desc(products::Column::CreatedAt)
+        .order_by_desc(products::Column::Id)
+        .all(&conn)
+        .await
+        .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
+
+    Ok(Json(with_images(&conn, found).await?))
+}
+
+pub async fn update_product(
+    AuthUser(user_id): AuthUser,
+    State(conn): State<DatabaseConnection>,
+    Path(product_id): Path<i32>,
+    Json(p): Json<CreateProduct>,
+) -> Result<StatusCode, StatusCode> {
+    if p.name.trim().is_empty() || p.price < 0 {
+        return Err(StatusCode::BAD_REQUEST);
+    }
+
+    let product = products::Entity::find_by_id(product_id)
+        .filter(products::Column::SellerId.eq(user_id))
+        .one(&conn)
+        .await
+        .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?
+        .ok_or(StatusCode::NOT_FOUND)?;
+
+    let mut am: products::ActiveModel = product.into();
+    am.name = Set(p.name.trim().to_string());
+    am.description = Set(p.description);
+    am.price = Set(p.price);
+    am.update(&conn)
+        .await
+        .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
+
+    Ok(StatusCode::OK)
+}
+
+pub async fn delete_product(
+    AuthUser(user_id): AuthUser,
+    State(conn): State<DatabaseConnection>,
+    Path(product_id): Path<i32>,
+) -> Result<StatusCode, StatusCode> {
+    let product = products::Entity::find_by_id(product_id)
+        .filter(products::Column::SellerId.eq(user_id))
+        .one(&conn)
+        .await
+        .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?
+        .ok_or(StatusCode::NOT_FOUND)?;
+
+    // grab the filenames first, the rows disappear with the product (cascade)
+    let files = product_images::Entity::find()
+        .filter(product_images::Column::ProductId.eq(product.id))
+        .all(&conn)
+        .await
+        .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
+
+    products::Entity::delete_by_id(product.id)
+        .exec(&conn)
+        .await
+        .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
+
+    for f in files {
+        let _ = tokio::fs::remove_file(format!("uploads/{}", f.filename)).await;
+    }
+
+    Ok(StatusCode::NO_CONTENT)
 }

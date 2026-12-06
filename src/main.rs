@@ -1,9 +1,11 @@
 mod auth;
+#[allow(unused_imports)]
 mod entities;
 mod handlers;
 mod models;
 mod routes;
 mod state;
+#[allow(dead_code)]
 mod airtel;
 
 #[tokio::main]

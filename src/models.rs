@@ -122,12 +122,15 @@ pub struct OrderDetail {
 pub struct SetStatus {
     pub status: String,
 }
+
+#[allow(dead_code)]
 #[derive(Deserialize)]
 pub struct PayRequest {
     pub provider: String,
     pub phone: String,
 }
 
+#[allow(dead_code)]
 #[derive(Serialize)]
 pub struct PayResponse {
     pub payment_id: i32,

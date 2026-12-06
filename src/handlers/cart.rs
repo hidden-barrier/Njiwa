@@ -4,7 +4,7 @@ use axum::{
     http::StatusCode,
 };
 use sea_orm::{
-    ActiveModelTrait, ActiveValue::Set, ColumnTrait, DatabaseConnection, DbErr::Conn, EntityTrait,
+    ActiveModelTrait, ActiveValue::Set, ColumnTrait, DatabaseConnection, EntityTrait,
     QueryFilter, QueryOrder,
 };
 
@@ -22,12 +22,17 @@ pub async fn add_to_cart(
         return Err(StatusCode::BAD_REQUEST);
     }
 
-    // Product must exist
-    products::Entity::find_by_id(body.product_id)
+    // product must exist
+    let product = products::Entity::find_by_id(body.product_id)
         .one(&conn)
         .await
         .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?
         .ok_or(StatusCode::NOT_FOUND)?;
+
+    // refuse your own product BEFORE touching the cart
+    if product.seller_id == user_id {
+        return Err(StatusCode::FORBIDDEN);
+    }
 
     let existing = cart_items::Entity::find()
         .filter(cart_items::Column::UserId.eq(user_id))
@@ -56,16 +61,6 @@ pub async fn add_to_cart(
             .await
             .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
         }
-    }
-
-    let product = products::Entity::find_by_id(body.product_id)
-    .one(&conn)
-    .await
-    .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?
-    .ok_or(StatusCode::NOT_FOUND)?;
-
-    if product.seller_id == user_id {
-        return Err(StatusCode::FORBIDDEN);
     }
 
     Ok(StatusCode::OK)

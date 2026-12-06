@@ -7,6 +7,8 @@ use web_sys::{File, HtmlInputElement};
 use crate::api::{create_product_request, upload_product_image_request, ApiError};
 use crate::auth::Auth;
 
+const MAX_IMAGE_BYTES: usize = 5 * 1024 * 1024;
+
 #[derive(Clone)]
 struct SelectedImage {
     name: String,
@@ -27,6 +29,7 @@ pub fn SellPage() -> impl IntoView {
     let message = RwSignal::new(None::<String>);
     let success = RwSignal::new(None::<String>);
     let needs_login = RwSignal::new(false);
+    let file_input = NodeRef::<leptos::html::Input>::new();
 
     Effect::new(move |_| {
         if needs_login.get() {
@@ -58,6 +61,14 @@ pub fn SellPage() -> impl IntoView {
                     let array = js_sys::Uint8Array::new(&buf);
                     let mut bytes = vec![0u8; array.length() as usize];
                     array.copy_to(&mut bytes[..]);
+
+                    if bytes.len() > MAX_IMAGE_BYTES {
+                        message.set(Some("Image is over 5 MB".to_string()));
+                        selected_image.set(None);
+                        input.set_value("");
+                        return;
+                    }
+
                     selected_image.set(Some(SelectedImage {
                         name: file_name,
                         mime_type,
@@ -67,6 +78,16 @@ pub fn SellPage() -> impl IntoView {
                 Err(_) => message.set(Some("Could not read file".to_string())),
             }
         });
+    };
+
+    let clear_form = move || {
+        name.set(String::new());
+        description.set(String::new());
+        price_input.set(String::new());
+        selected_image.set(None);
+        if let Some(input) = file_input.get_untracked() {
+            input.set_value("");
+        }
     };
 
     let on_submit = move |ev: leptos::ev::SubmitEvent| {
@@ -79,24 +100,20 @@ pub fn SellPage() -> impl IntoView {
             return;
         };
 
-        let prod_name = name.get().trim().to_string();
-        let raw_desc = description.get().trim().to_string();
-        let prod_desc = if raw_desc.is_empty() {
-            None
-        } else {
-            Some(raw_desc)
-        };
-        let Ok(price) = price_input.get().trim().parse::<i64>() else {
+        let prod_name = name.get_untracked().trim().to_string();
+        let raw_desc = description.get_untracked().trim().to_string();
+        let prod_desc = if raw_desc.is_empty() { None } else { Some(raw_desc) };
+
+        let Ok(price) = price_input.get_untracked().trim().parse::<i64>() else {
             message.set(Some("Enter a valid price".to_string()));
             return;
         };
-
         if prod_name.is_empty() || price < 0 {
             message.set(Some("Name is required and price must be 0 or more".to_string()));
             return;
         }
 
-        let img = selected_image.get();
+        let img = selected_image.get_untracked();
         submitting.set(true);
 
         spawn_local(async move {
@@ -113,10 +130,7 @@ pub fn SellPage() -> impl IntoView {
                         .await
                         {
                             Ok(()) => {
-                                name.set(String::new());
-                                description.set(String::new());
-                                price_input.set(String::new());
-                                selected_image.set(None);
+                                clear_form();
                                 success.set(Some(format!("Listed product #{product_id} with image.")));
                             }
                             Err(ApiError::Unauthorized) => needs_login.set(true),
@@ -127,9 +141,7 @@ pub fn SellPage() -> impl IntoView {
                             }
                         }
                     } else {
-                        name.set(String::new());
-                        description.set(String::new());
-                        price_input.set(String::new());
+                        clear_form();
                         success.set(Some(format!("Listed product #{product_id}.")));
                     }
                 }
@@ -175,6 +187,7 @@ pub fn SellPage() -> impl IntoView {
                 <label>
                     "Image (JPEG, PNG, or WebP, max 5 MB)"
                     <input
+                        node_ref=file_input
                         type="file"
                         accept="image/jpeg,image/png,image/webp"
                         on:change=on_file

@@ -94,3 +94,10 @@ body { margin: 0; color: var(--ink); background: #fff; }
 .badge.completed { background: #e3f4e8; color: #1e7a3d; }
 .badge.cancelled { background: #fbe6e3; color: #b03a2e; }
 .contact a { color: var(--ink); }
+.topbar nav { display: flex; flex-wrap: wrap; justify-content: flex-end; row-gap: 6px; }
+.listing-row { display: flex; gap: 16px; align-items: flex-start; flex-wrap: wrap; }
+.listing-info { flex: 1; min-width: 180px; }
+.listing-info h3 { margin: 0 0 4px; font-size: 1rem; }
+.listing-info p { margin: 0 0 6px; }
+.listing-edit { flex: 1; min-width: 220px; display: grid; gap: 10px; }
+.listing-edit input { padding: 10px 14px; font: inherit; border: 1px solid #e3e3e3; border-radius: 12px; }

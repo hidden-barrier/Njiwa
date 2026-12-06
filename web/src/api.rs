@@ -28,6 +28,7 @@ pub struct SignupBody {
 pub struct Product {
     pub id: i32,
     pub name: String,
+    pub description: Option<String>,
     pub price: i64,
     pub images: Vec<String>,
 }
@@ -137,7 +138,7 @@ fn failed(status: u16) -> ApiError {
     match status {
          401 => ApiError::Unauthorized,
          404 => ApiError::Failed("Item not found".to_string()),
-         s => ApiError::Failed(format!("Something went wrong(({s})")),
+         s => ApiError::Failed(format!("Something went wrong ({s})")),
     }
 }
 
@@ -196,6 +197,9 @@ pub async fn checkout_request(token: &str) -> Result<usize, ApiError> {
         .map(|r| r.order_ids.len())
         .map_err(|_| ApiError::Failed("Unexpected response".to_string())),
         400 => Err(ApiError::Failed("Your cart is empty".to_string())),
+        409 => Err(ApiError::Failed(
+        "Your cart has a product you listed yourself. Remove it to continue.".to_string(),
+        )),
         s => Err(failed(s)),
     }
 }
@@ -359,5 +363,61 @@ pub async fn upload_product_image_request(
             "Only JPEG, PNG, or WebP images are supported".to_string(),
         )),
         s => Err(failed(s)),
+    }
+}
+
+pub async fn fetch_my_products(token: &str) -> Result<Vec<Product>, ApiError> {
+    let res = Request::get(&format!("{API}/seller/products"))
+        .header("Authorization", &bearer(token))
+        .send()
+        .await
+        .map_err(|_| unreachable())?;
+
+    if res.status() != 200 {
+        return Err(failed(res.status()));
+    }
+    res.json::<Vec<Product>>()
+        .await
+        .map_err(|_| ApiError::Failed("Unexpected response".to_string()))
+}
+
+pub async fn update_product_request(
+    token: &str,
+    id: i32,
+    name: String,
+    description: Option<String>,
+    price: i64,
+) -> Result<(), ApiError> {
+    let res = Request::put(&format!("{API}/products/{id}"))
+        .header("Authorization", &bearer(token))
+        .json(&CreateProductBody {
+            name,
+            description,
+            price,
+        })
+        .map_err(|e| ApiError::Failed(e.to_string()))?
+        .send()
+        .await
+        .map_err(|_| unreachable())?;
+
+    match res.status() {
+        200 => Ok(()),
+        400 => Err(ApiError::Failed("Check product name and price".to_string())),
+        404 => Err(ApiError::Failed("Product not found".to_string())),
+        s => Err(failed(s)),
+    }
+}
+
+pub async fn delete_product_request(token: &str, id: i32) -> Result<(), ApiError> {
+    let res = Request::delete(&format!("{API}/products/{id}"))
+        .header("Authorization", &bearer(token))
+        .send()
+        .await
+        .map_err(|_| unreachable())?;
+
+    if res.ok() {
+        Ok(())
+    } else {
+        Err(failed(res.status()))
     }
 }

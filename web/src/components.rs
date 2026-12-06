@@ -33,9 +33,10 @@ pub fn Header() -> impl IntoView {
                     }
                 >
                 <A href="/sell">"Sell"</A>
-                <A href="/orders">"Orders"</A>
                 <A href="/sales">"Sales"</A>
                 <A href="/cart">"Cart"</A>
+                <A href="/orders">"Orders"</A>
+                <A href="/listings">"Listings"</A>
                     <a href="#" on:click=move |ev| {
                         ev.prevent_default();
                         auth.clear();

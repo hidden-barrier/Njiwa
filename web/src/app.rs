@@ -4,7 +4,7 @@ use leptos_router::path;
 
 use crate::auth::Auth;
 use crate::components::Header;
-use crate::pages::{Home, LoginPage, SignupPage, CartPage, OrdersPage, SalesPage, SellPage};
+use crate::pages::{Home, LoginPage, SignupPage, CartPage, OrdersPage, SalesPage, SellPage, ListingsPage};
 
 #[component]
 pub fn App() -> impl IntoView {
@@ -21,6 +21,7 @@ pub fn App() -> impl IntoView {
                 <Route path=path!("/orders") view=OrdersPage />
                 <Route path=path!("/sales") view=SalesPage />
                 <Route path=path!("/sell") view=SellPage />
+                <Route path=path!("/listings") view=ListingsPage />
             </Routes>
         </Router>
     }

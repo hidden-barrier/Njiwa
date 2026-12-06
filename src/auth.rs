@@ -35,6 +35,8 @@ impl<S: Send + Sync> FromRequestParts<S> for AuthUser {
         Ok(AuthUser(data.claims.sub))
     }
 }
+
+#[allow(dead_code)]
 pub struct AdminUser(pub i32);
 
 impl FromRequestParts<DatabaseConnection> for AdminUser {

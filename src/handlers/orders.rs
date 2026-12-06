@@ -38,7 +38,7 @@ pub async fn checkout(
     }
     // safety net: add_to_cart blocks this too
     if lines.iter().any(|(_, p)| p.seller_id == user_id) {
-        return Err(StatusCode::BAD_REQUEST);
+        return Err(StatusCode::CONFLICT); // cannot buy your own products
     }
 
     // one order per seller

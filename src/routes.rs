@@ -9,7 +9,9 @@ use tower_http::services::ServeDir;
 use tower_http::cors::{Any, CorsLayer};
 
 use crate::handlers::cart::{add_to_cart, get_cart, remove_from_cart, update_cart_item};
-use crate::handlers::products::{create_product, search_products, upload_image};
+use crate::handlers::products::{
+    create_product, delete_product, my_products, search_products, update_product, upload_image,
+};
 use crate::handlers::users::{login, signup};
 use crate::handlers::orders::{
     cancel_order, checkout, list_orders, seller_orders, set_order_status,
@@ -33,6 +35,8 @@ pub fn app(conn: DatabaseConnection) -> Router {
             "/cart/{product_id}",
             put(update_cart_item).delete(remove_from_cart),
         )
+        .route("/products/{id}", put(update_product).delete(delete_product))
+        .route("/seller/products", get(my_products))
         .route("/checkout", post(checkout))
         .route("/orders", get(list_orders))
         .route("/orders/{id}/cancel", post(cancel_order))
