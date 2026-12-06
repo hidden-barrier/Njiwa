@@ -4,6 +4,7 @@ mod signup;
 mod cart;
 mod orders;
 mod sales;
+mod sell;
 
 pub use home::Home;
 pub use login::LoginPage;
@@ -11,3 +12,4 @@ pub use signup::SignupPage;
 pub use cart::CartPage;
 pub use orders::OrdersPage;
 pub use sales::SalesPage;
+pub use sell::SellPage;

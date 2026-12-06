@@ -32,6 +32,7 @@ pub fn Header() -> impl IntoView {
                         <A href="/signup">"Sign up"</A>
                     }
                 >
+                <A href="/sell">"Sell"</A>
                 <A href="/orders">"Orders"</A>
                 <A href="/sales">"Sales"</A>
                 <A href="/cart">"Cart"</A>

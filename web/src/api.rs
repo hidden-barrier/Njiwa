@@ -275,3 +275,89 @@ pub async fn set_order_status_request(
         s => Err(failed(s)),
     }
 }
+#[derive(Serialize)]
+struct CreateProductBody {
+    name: String,
+    description: Option<String>,
+    price: i64,
+}
+
+#[derive(Deserialize)]
+struct ProductCreatedResp {
+    id: i32,
+}
+
+pub async fn create_product_request(
+    token: &str,
+    name: String,
+    description: Option<String>,
+    price: i64,
+) -> Result<i32, ApiError> {
+    let res = Request::post(&format!("{API}/products"))
+        .header("Authorization", &bearer(token))
+        .json(&CreateProductBody {
+            name,
+            description,
+            price,
+        })
+        .map_err(|e| ApiError::Failed(e.to_string()))?
+        .send()
+        .await
+        .map_err(|_| unreachable())?;
+
+    match res.status() {
+        201 => res
+            .json::<ProductCreatedResp>()
+            .await
+            .map(|r| r.id)
+            .map_err(|_| ApiError::Failed("Unexpected response".to_string())),
+        400 => Err(ApiError::Failed("Check product name and price".to_string())),
+        s => Err(failed(s)),
+    }
+}
+
+pub async fn upload_product_image_request(
+    token: &str,
+    product_id: i32,
+    filename: &str,
+    mime_type: &str,
+    bytes: Vec<u8>,
+) -> Result<(), ApiError> {
+    let form = web_sys::FormData::new()
+        .map_err(|_| ApiError::Failed("Failed to build form data".to_string()))?;
+    let uint8 = js_sys::Uint8Array::from(bytes.as_slice());
+    let parts = js_sys::Array::new();
+    parts.push(&uint8.buffer());
+
+    let opts = web_sys::FilePropertyBag::new();
+    opts.set_type(mime_type);
+
+    let file = web_sys::File::new_with_buffer_source_sequence_and_options(
+        &parts,
+        filename,
+        &opts,
+    )
+    .map_err(|_| ApiError::Failed("Failed to create file part".to_string()))?;
+
+    form.append_with_blob_and_filename("image", &file, filename)
+        .map_err(|_| ApiError::Failed("Failed to attach image".to_string()))?;
+
+    let res = Request::post(&format!("{API}/products/{product_id}/images"))
+        .header("Authorization", &bearer(token))
+        .body(form)
+        .map_err(|e| ApiError::Failed(e.to_string()))?
+        .send()
+        .await
+        .map_err(|_| unreachable())?;
+
+    match res.status() {
+        201 => Ok(()),
+        403 => Err(ApiError::Failed("Not your product".to_string())),
+        404 => Err(ApiError::Failed("Product not found".to_string())),
+        413 => Err(ApiError::Failed("Image exceeds the 5 MB limit".to_string())),
+        415 => Err(ApiError::Failed(
+            "Only JPEG, PNG, or WebP images are supported".to_string(),
+        )),
+        s => Err(failed(s)),
+    }
+}
