@@ -6,6 +6,7 @@ mod orders;
 mod sales;
 mod sell;
 mod listings;
+mod product;
 
 pub use home::Home;
 pub use login::LoginPage;
@@ -15,3 +16,4 @@ pub use orders::OrdersPage;
 pub use sales::SalesPage;
 pub use sell::SellPage;
 pub use listings::ListingsPage;
+pub use product::ProductPage;

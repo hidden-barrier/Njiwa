@@ -137,3 +137,13 @@ pub struct PayResponse {
     pub reference: String,
     pub status: String,
 }
+
+#[derive(Serialize)]
+pub struct ProductDetail {
+    pub id: i32,
+    pub name: String,
+    pub description: Option<String>,
+    pub price: i64,
+    pub images: Vec<String>,
+    pub seller_name: String,
+}

@@ -9,8 +9,8 @@ use sea_orm::{
 };
 use uuid::Uuid;
 
-use crate::entities::{product_images, products};
-use crate::models::{CreateProduct, ProductCreated, ProductSearch, ProductView};
+use crate::entities::{product_images, products, users};
+use crate::models::{CreateProduct, ProductCreated, ProductSearch, ProductView, ProductDetail};
 use crate::{auth::AuthUser, models::ImageUploaded};
 
 pub async fn create_product(
@@ -244,4 +244,40 @@ pub async fn delete_product(
     }
 
     Ok(StatusCode::NO_CONTENT)
+}
+
+pub async fn get_product(
+    State(conn): State<DatabaseConnection>,
+    Path(product_id): Path<i32>,
+) -> Result<Json<ProductDetail>, StatusCode> {
+    let product = products::Entity::find_by_id(product_id)
+        .one(&conn)
+        .await
+        .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?
+        .ok_or(StatusCode::NOT_FOUND)?;
+
+    let seller = users::Entity::find_by_id(product.seller_id)
+        .one(&conn)
+        .await
+        .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?
+        .ok_or(StatusCode::INTERNAL_SERVER_ERROR)?;
+
+    let images = product_images::Entity::find()
+        .filter(product_images::Column::ProductId.eq(product.id))
+        .order_by_asc(product_images::Column::Id)
+        .all(&conn)
+        .await
+        .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?
+        .into_iter()
+        .map(|i| format!("/uploads/{}", i.filename))
+        .collect();
+
+    Ok(Json(ProductDetail {
+        id: product.id,
+        name: product.name,
+        description: product.description,
+        price: product.price,
+        images,
+        seller_name: seller.username,
+    }))
 }

@@ -421,3 +421,29 @@ pub async fn delete_product_request(token: &str, id: i32) -> Result<(), ApiError
         Err(failed(res.status()))
     }
 }
+
+#[derive(Clone, Deserialize)]
+pub struct ProductDetail {
+    pub id: i32,
+    pub name: String,
+    pub description: Option<String>,
+    pub price: i64,
+    pub images: Vec<String>,
+    pub seller_name: String,
+}
+
+pub async fn fetch_product(id: i32) -> Result<ProductDetail, ApiError> {
+    let res = Request::get(&format!("{API}/products/{id}"))
+        .send()
+        .await
+        .map_err(|_| unreachable())?;
+
+    match res.status() {
+        200 => res
+            .json::<ProductDetail>()
+            .await
+            .map_err(|_| ApiError::Failed("Unexpected response".to_string())),
+        404 => Err(ApiError::Failed("Product not found".to_string())),
+        s => Err(failed(s)),
+    }
+}

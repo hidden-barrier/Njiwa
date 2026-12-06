@@ -1,5 +1,6 @@
 use leptos::prelude::*;
 use leptos::task::spawn_local;
+use leptos_router::components::A;
 use leptos_router::hooks::use_navigate;
 
 use crate::api::{add_to_cart_request, fetch_products, ApiError, Product};
@@ -11,87 +12,106 @@ use crate::util::money;
 pub fn Home() -> impl IntoView {
     let (query, set_query) = signal(String::new());
     let (products, set_products) = signal(Vec::<Product>::new());
+    let loaded = RwSignal::new(false);
 
     let load = move || {
         let q = query.get_untracked();
         spawn_local(async move {
             set_products.set(fetch_products(q).await);
+            loaded.set(true);
         });
     };
     load();
 
     view! {
         <section class="hero">
-        <h1>"Shop"</h1>
+            <div class="hero-inner">
+                <h1>"Find great deals from sellers near you"</h1>
+                <p>"Browse listings, add what you like to your cart, and arrange payment and delivery directly with the seller."</p>
+                <form class="search" on:submit=move |ev| {
+                    ev.prevent_default();
+                    load();
+                }>
+                    <input
+                        type="text"
+                        placeholder="Search for anything"
+                        prop:value=move || query.get()
+                        on:input=move |ev| set_query.set(event_target_value(&ev))
+                    />
+                    <button type="submit">"Search"</button>
+                </form>
+            </div>
         </section>
 
-        <div class="searchbar">
-        <h2>"Find what you need"</h2>
-        <form class="search" on:submit=move |ev| {
-            ev.prevent_default();
-            load();
-        }>
-        <input
-        type="text"
-        placeholder="Search products" //should be search njiwa
-        prop:value=move || query.get()
-        on:input=move |ev| set_query.set(event_target_value(&ev))
-        />
-        <button type="submit">"Search"</button>
-        </form>
+        <div class="section-head">
+            <h2>"Latest listings"</h2>
+            <span class="muted">{move || format!("{} items", products.get().len())}</span>
         </div>
 
         <main class="grid">
-        <For
-        each=move || products.get()
-        key=|p| p.id
-        children=move |p| {
-            let auth = expect_context::<Auth>();
-            let navigate = use_navigate();
-            let id = p.id;
-            let label =  RwSignal::new("Add to Cart".to_string());
-            let img = p.images.first().map(|i| format!("{API}{i}"));
+            {move || (!loaded.get()).then(|| {
+                (0..8).map(|_| view! { <div class="skeleton"></div> }).collect_view()
+            })}
+            <For
+                each=move || products.get()
+                key=|p| p.id
+                children=move |p| {
+                    let auth = expect_context::<Auth>();
+                    let navigate = use_navigate();
+                    let id = p.id;
+                    let label = RwSignal::new("Add to cart".to_string());
+                    let img = p.images.first().map(|i| format!("{API}{i}"));
+                    let initial: String = p
+                        .name
+                        .chars()
+                        .next()
+                        .map(|c| c.to_uppercase().to_string())
+                        .unwrap_or_default();
 
-            let on_add = move |_| {
-                let Some(token) = auth.token() else {
-                    navigate("/login", Default::default());
-                    return;
-                };
-                let navigate = navigate.clone();
-                spawn_local(async move {
-                    match add_to_cart_request(&token, id).await {
-                        Ok(()) => label.set("Added".to_string()),
-                        Err(ApiError::Unauthorized) => {
-                            // token expired or invalid
-                            auth.clear();
+                    let on_add = move |_| {
+                        let Some(token) = auth.token_untracked() else {
                             navigate("/login", Default::default());
-                        }
-                        Err(ApiError::Failed(msg)) => label.set(msg),
-                    }
-                });
-            };
+                            return;
+                        };
+                        let navigate = navigate.clone();
+                        spawn_local(async move {
+                            match add_to_cart_request(&token, id).await {
+                                Ok(()) => label.set("Added ✓".to_string()),
+                                Err(ApiError::Unauthorized) => {
+                                    auth.clear();
+                                    navigate("/login", Default::default());
+                                }
+                                Err(ApiError::Failed(msg)) => label.set(msg),
+                            }
+                        });
+                    };
 
-            view! {
-                <article class="card">
-                <div class="card-img">
-                {img.map(|src| view! {<img src=src alt=p.name.clone() />})}
-                </div>
-                <div class="row">
-                <h3>{p.name.clone()}</h3>
-                <span class="price">"MWK " {money(p.price)}</span>
-                </div>
-                <div class="actions">
-                <button class="btn" on:click=on_add>
-                {move || label.get()}
-                </button>
-                </div>
-                </article>
-            }
-        }
-        />
-        {move || products.get().is_empty().then(|| view! {
-            <p class="empty">"No products found"</p>
-        })}
+                    view! {
+                        <article class="card">
+                            <A href=format!("/product/{id}")>
+                                <div class="card-img">
+                                    {match img {
+                                        Some(src) => view! { <img src=src alt=p.name.clone() /> }.into_any(),
+                                        None => view! { <span class="ph">{initial}</span> }.into_any(),
+                                    }}
+                                </div>
+                                <div class="card-body">
+                                    <h3>{p.name.clone()}</h3>
+                                    <span class="price">"MWK " {money(p.price)}</span>
+                                </div>
+                            </A>
+                            <div class="actions">
+                                <button class="btn solid" on:click=on_add>
+                                    {move || label.get()}
+                                </button>
+                            </div>
+                        </article>
+                    }
+                }
+            />
+            {move || (loaded.get() && products.get().is_empty()).then(|| view! {
+                <p class="empty">"No products found."</p>
+            })}
         </main>
     }
 }

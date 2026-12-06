@@ -20,27 +20,41 @@ pub fn Field(label: &'static str, kind: &'static str, value: RwSignal<String>) -
 #[component]
 pub fn Header() -> impl IntoView {
     let auth = expect_context::<Auth>();
+    let menu = NodeRef::<leptos::html::Details>::new();
+    let close_menu = move |_: leptos::ev::MouseEvent| {
+        if let Some(d) = menu.get_untracked() {
+            let _ = d.remove_attribute("open");
+        }
+    };
+
     view! {
         <header class="topbar">
-            <span class="logo">"Njiwa"</span>
+            <A href="/">
+                <span class="logo"><span class="logo-mark">"N"</span>"Njiwa"</span>
+            </A>
             <nav>
                 <A href="/">"Shop"</A>
                 <Show
                     when=move || auth.token().is_some()
                     fallback=|| view! {
-                        <A href="/login">"Login"</A>
-                        <A href="/signup">"Sign up"</A>
+                        <A href="/login">"Log in"</A>
+                        <A href="/signup"><span class="pill solid">"Sign up"</span></A>
                     }
                 >
-                <A href="/sell">"Sell"</A>
-                <A href="/sales">"Sales"</A>
-                <A href="/cart">"Cart"</A>
-                <A href="/orders">"Orders"</A>
-                <A href="/listings">"Listings"</A>
-                    <a href="#" on:click=move |ev| {
-                        ev.prevent_default();
-                        auth.clear();
-                    }>"Log out"</a>
+                    <A href="/sell"><span class="pill">"+ Sell"</span></A>
+                    <A href="/cart">"Cart"</A>
+                    <details class="menu" node_ref=menu>
+                        <summary>"Account"</summary>
+                        <div class="menu-list" on:click=close_menu>
+                            <A href="/orders">"My orders"</A>
+                            <A href="/sales">"Sales"</A>
+                            <A href="/listings">"My listings"</A>
+                            <a href="#" on:click=move |ev| {
+                                ev.prevent_default();
+                                auth.clear();
+                            }>"Log out"</a>
+                        </div>
+                    </details>
                 </Show>
             </nav>
         </header>

@@ -10,7 +10,7 @@ use tower_http::cors::{Any, CorsLayer};
 
 use crate::handlers::cart::{add_to_cart, get_cart, remove_from_cart, update_cart_item};
 use crate::handlers::products::{
-    create_product, delete_product, my_products, search_products, update_product, upload_image,
+    create_product, delete_product, my_products, search_products, update_product, upload_image, get_product,
 };
 use crate::handlers::users::{login, signup};
 use crate::handlers::orders::{
@@ -35,7 +35,7 @@ pub fn app(conn: DatabaseConnection) -> Router {
             "/cart/{product_id}",
             put(update_cart_item).delete(remove_from_cart),
         )
-        .route("/products/{id}", put(update_product).delete(delete_product))
+        .route("/products/{id}", get(get_product).put(update_product).delete(delete_product))
         .route("/seller/products", get(my_products))
         .route("/checkout", post(checkout))
         .route("/orders", get(list_orders))
