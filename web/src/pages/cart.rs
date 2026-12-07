@@ -100,6 +100,8 @@ pub fn CartPage() -> impl IntoView {
         children=move |l| {
             let id = l.product_id;
             let qty = l.quantity;
+            let negotiated = l.negotiated;
+            let list_price = l.list_price;
             let img = l.image.clone().map(|i| format!("{API}{i}"));
             view! {
                 <div class="cart-row">
@@ -107,9 +109,13 @@ pub fn CartPage() -> impl IntoView {
                 {img.map(|src| view! {<img src=src alt=l.name.clone() />})}
                 </div>
                 <div class="cart-info">
-                <h3>{l.name.clone()}</h3>
-                <span class="muted">"MWK "{money(l.price)}</span>
-                </div>
+    <h3>{l.name.clone()}</h3>
+    <span class="muted">
+        {negotiated.then(|| view! { <s class="was">"MWK " {money(list_price)}</s> })}
+        "MWK " {money(l.price)}
+    </span>
+    {negotiated.then(|| view! { <span class="badge accepted">"Negotiated price"</span> })}
+</div>
                 <div class="qty">
                 <button
                 class="btn"

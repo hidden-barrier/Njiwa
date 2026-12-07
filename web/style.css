@@ -216,3 +216,23 @@ a { color: inherit; }
 .chat-row-main { min-width: 0; }
 .chat-preview { margin: 4px 0 0; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .chat-row-side { display: flex; flex-direction: column; align-items: flex-end; gap: 6px; }
+.bubble.offer {
+  background: #fff; color: var(--ink); border: 1.5px solid var(--accent);
+  display: grid; gap: 6px; min-width: 200px;
+}
+.offer-label { text-transform: uppercase; letter-spacing: 0.05em; font-size: 0.68rem; opacity: 0.6; }
+.offer-price { font-size: 1.25rem; letter-spacing: -0.01em; }
+.bubble.offer .badge { justify-self: start; }
+.badge.pending { background: #fff3d6; color: #8a5a00; }
+.badge.accepted { background: #e3f4e8; color: #1e7a3d; }
+.badge.declined { background: #fbe6e3; color: #b03a2e; }
+.badge.superseded { background: var(--surface); color: var(--muted); }
+.agreed {
+  margin-top: 8px; padding: 6px 12px; display: inline-block;
+  background: var(--accent-soft); color: #14452b; border-radius: 999px; font-weight: 600; font-size: 0.9rem;
+}
+.chat-tools { padding: 8px 10px 0; border-top: 1px solid var(--line); }
+.chat-tools .btn { padding: 6px 14px; font-size: 0.82rem; }
+.offer-form { align-items: center; border-top: 0; padding-top: 8px; }
+.offer-form span { white-space: nowrap; }
+.was { color: var(--muted); margin-right: 8px; }

@@ -3,16 +3,17 @@ use axum::{
     http::StatusCode,
     Json,
 };
+use sea_orm::sea_query::Expr;
 use sea_orm::{
     ActiveModelTrait, ActiveValue::Set, ColumnTrait, Condition, DatabaseConnection, EntityTrait,
-    PaginatorTrait, QueryFilter, QueryOrder, QuerySelect,
+    PaginatorTrait, QueryFilter, QueryOrder, QuerySelect, TransactionTrait,
 };
-
 
 use crate::auth::AuthUser;
 use crate::entities::{conversations, messages, products, users};
 use crate::models::{
-    ChatStarted, ChatSummary, ChatView, MessageView, MessagesQuery, SendMessage, UnreadCount,
+    ChatStarted, ChatSummary, ChatView, MessageView, MessagesQuery, NewOffer, OfferDecision,
+    OfferState, SendMessage, UnreadCount,
 };
 
 fn db_err<E>(_: E) -> StatusCode {
@@ -151,6 +152,19 @@ pub async fn get_chat(
         am.update(&conn).await.map_err(db_err)?;
     }
 }
+    let offers: Vec<OfferState> = messages::Entity::find()
+    .filter(messages::Column::ConversationId.eq(chat.id))
+    .filter(messages::Column::OfferPrice.is_not_null())
+    .order_by_asc(messages::Column::Id)
+    .all(&conn)
+    .await
+    .map_err(db_err)?
+    .into_iter()
+    .map(|m| OfferState {
+        id: m.id,
+        status: m.offer_status.unwrap_or_default(),
+    })
+    .collect();
     Ok(Json(ChatView {
         id: chat.id,
         product_id: product.id,
@@ -160,6 +174,7 @@ pub async fn get_chat(
         other_name: other.username,
         i_am_seller,
         messages: msgs,
+        offers,
     }))
 }
 
@@ -280,4 +295,112 @@ pub async fn unread_count(
         total += unread_in(&conn, c, user_id).await?;
     }
     Ok(Json(UnreadCount { unread: total }))
+}
+fn commas(n: i64) -> String {
+    let s = n.to_string();
+    let mut out = String::new();
+    for (i, c) in s.chars().rev().enumerate() {
+        if i > 0 && i % 3 == 0 {
+            out.push(',');
+        }
+        out.push(c);
+    }
+    out.chars().rev().collect()
+}
+
+pub async fn make_offer(
+    AuthUser(user_id): AuthUser,
+    State(conn): State<DatabaseConnection>,
+    Path(chat_id): Path<i32>,
+    Json(body): Json<NewOffer>,
+) -> Result<StatusCode, StatusCode> {
+    if body.price < 1 || body.price > 1_000_000_000 {
+        return Err(StatusCode::BAD_REQUEST);
+    }
+    let chat = load_chat(&conn, chat_id, user_id).await?;
+
+    let txn = conn.begin().await.map_err(db_err)?;
+
+    // a new offer replaces any pending one
+    messages::Entity::update_many()
+        .col_expr(messages::Column::OfferStatus, Expr::value("superseded"))
+        .filter(messages::Column::ConversationId.eq(chat.id))
+        .filter(messages::Column::OfferStatus.eq("pending"))
+        .exec(&txn)
+        .await
+        .map_err(db_err)?;
+
+    messages::ActiveModel {
+        conversation_id: Set(chat.id),
+        sender_id: Set(user_id),
+        body: Set(format!("Offer: MWK {}", commas(body.price))),
+        offer_price: Set(Some(body.price)),
+        offer_status: Set(Some("pending".to_string())),
+        ..Default::default()
+    }
+    .insert(&txn)
+    .await
+    .map_err(db_err)?;
+
+    txn.commit().await.map_err(db_err)?;
+    Ok(StatusCode::CREATED)
+}
+
+pub async fn decide_offer(
+    AuthUser(user_id): AuthUser,
+    State(conn): State<DatabaseConnection>,
+    Path((chat_id, message_id)): Path<(i32, i32)>,
+    Json(body): Json<OfferDecision>,
+) -> Result<StatusCode, StatusCode> {
+    if body.status != "accepted" && body.status != "declined" {
+        return Err(StatusCode::BAD_REQUEST);
+    }
+    let chat = load_chat(&conn, chat_id, user_id).await?;
+
+    let offer = messages::Entity::find_by_id(message_id)
+        .filter(messages::Column::ConversationId.eq(chat.id))
+        .filter(messages::Column::OfferPrice.is_not_null())
+        .one(&conn)
+        .await
+        .map_err(db_err)?
+        .ok_or(StatusCode::NOT_FOUND)?;
+
+    if offer.sender_id == user_id {
+        return Err(StatusCode::FORBIDDEN); // can't accept your own offer
+    }
+    if offer.offer_status.as_deref() != Some("pending") {
+        return Err(StatusCode::CONFLICT); // already decided or replaced
+    }
+    let price = offer.offer_price.unwrap_or(0);
+    let accepted = body.status == "accepted";
+
+    let txn = conn.begin().await.map_err(db_err)?;
+
+    let mut om: messages::ActiveModel = offer.into();
+    om.offer_status = Set(Some(body.status.clone()));
+    om.update(&txn).await.map_err(db_err)?;
+
+    if accepted {
+        let mut cm: conversations::ActiveModel = chat.clone().into();
+        cm.agreed_price = Set(Some(price));
+        cm.update(&txn).await.map_err(db_err)?;
+    }
+
+    let text = if accepted {
+        format!("Accepted the offer. Agreed price: MWK {}.", commas(price))
+    } else {
+        format!("Declined the offer of MWK {}.", commas(price))
+    };
+    messages::ActiveModel {
+        conversation_id: Set(chat.id),
+        sender_id: Set(user_id),
+        body: Set(text),
+        ..Default::default()
+    }
+    .insert(&txn)
+    .await
+    .map_err(db_err)?;
+
+    txn.commit().await.map_err(db_err)?;
+    Ok(StatusCode::OK)
 }

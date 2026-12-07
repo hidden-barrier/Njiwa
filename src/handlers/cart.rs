@@ -5,11 +5,12 @@ use axum::{
 };
 use sea_orm::{
     ActiveModelTrait, ActiveValue::Set, ColumnTrait, DatabaseConnection, EntityTrait,
-    QueryFilter, QueryOrder,
+    QueryFilter, QueryOrder, ConnectionTrait,
 };
+use std::collections::HashMap;
 
 use crate::auth::AuthUser;
-use crate::entities::{cart_items, product_images, products};
+use crate::entities::{cart_items, conversations, product_images, products};
 use crate::models::{AddToCart, CartLine, CartView, UpdateCartItem};
 
 pub async fn add_to_cart(
@@ -79,22 +80,28 @@ pub async fn get_cart(
         .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
 
     let ids: Vec<i32> = rows.iter().map(|(item, _)| item.product_id).collect();
+    let deals = load_deals(&conn, user_id, ids.clone()).await?;
+
     let images = product_images::Entity::find()
         .filter(product_images::Column::ProductId.is_in(ids))
         .order_by_asc(product_images::Column::Id)
         .all(&conn)
         .await
         .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
+
     let items: Vec<CartLine> = rows
         .into_iter()
         .filter_map(|(item, product)| {
             let p = product?;
+            let price = deal_price(p.price, deals.get(&p.id).copied());
             Some(CartLine {
                 product_id: p.id,
                 name: p.name,
-                price: p.price,
+                list_price: p.price,
+                price,
+                negotiated: price < p.price,
                 quantity: item.quantity,
-                line_total: p.price * item.quantity as i64,
+                line_total: price * item.quantity as i64,
                 image: images
                     .iter()
                     .find(|i| i.product_id == p.id)
@@ -151,4 +158,29 @@ pub async fn remove_from_cart(
     }
 
     Ok(StatusCode::NO_CONTENT)
+}
+// price per unit this buyer pays: the agreed price, but never above the current listed price
+pub fn deal_price(list: i64, agreed: Option<i64>) -> i64 {
+    match agreed {
+        Some(a) if a < list => a,
+        _ => list,
+    }
+}
+
+// agreed prices this buyer holds for these products, keyed by product id
+pub async fn load_deals<C: ConnectionTrait>(
+    conn: &C,
+    buyer_id: i32,
+    product_ids: Vec<i32>,
+) -> Result<HashMap<i32, i64>, StatusCode> {
+    Ok(conversations::Entity::find()
+        .filter(conversations::Column::BuyerId.eq(buyer_id))
+        .filter(conversations::Column::ProductId.is_in(product_ids))
+        .filter(conversations::Column::AgreedPrice.is_not_null())
+        .all(conn)
+        .await
+        .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?
+        .into_iter()
+        .filter_map(|c| c.agreed_price.map(|a| (c.product_id, a)))
+        .collect())
 }

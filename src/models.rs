@@ -71,7 +71,9 @@ pub struct AddToCart {
 pub struct CartLine {
     pub product_id: i32,
     pub name: String,
+    pub list_price: i64,
     pub price: i64,
+    pub negotiated: bool,
     pub quantity: i32,
     pub line_total: i64,
     pub image: Option<String>,
@@ -183,6 +185,23 @@ pub struct ChatView {
     pub other_name: String,
     pub i_am_seller: bool,
     pub messages: Vec<MessageView>,
+    pub offers: Vec<OfferState>,
+}
+
+#[derive(Serialize)]
+pub struct OfferState {
+    pub id: i32,
+    pub status: String,
+}
+
+#[derive(Deserialize)]
+pub struct NewOffer {
+    pub price: i64,
+}
+
+#[derive(Deserialize)]
+pub struct OfferDecision {
+    pub status: String,
 }
 
 #[derive(Serialize)]

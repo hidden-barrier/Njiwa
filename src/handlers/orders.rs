@@ -5,12 +5,14 @@ use axum::{
     Json
 };
 use sea_orm::{
-    ActiveModelTrait, ActiveValue::Set, ColumnTrait, DatabaseConnection, EntityTrait, QueryFilter, QueryOrder, TransactionTrait
+    ActiveModelTrait, ActiveValue::Set, ColumnTrait, DatabaseConnection, EntityTrait, QueryFilter, QueryOrder, TransactionTrait, 
+    sea_query::Expr,
 };
 
 use crate::auth::AuthUser;
-use crate::entities::{cart_items, order_items, orders, products, users};
+use crate::entities::{cart_items, conversations, order_items, orders, products, users};
 use crate::models::{CheckoutResponse, OrderDetail, OrderLine, Contact, SetStatus};
+use crate::handlers::cart::{deal_price, load_deals};
 
 pub async fn checkout(
     AuthUser(user_id): AuthUser,
@@ -36,10 +38,14 @@ pub async fn checkout(
     if lines.is_empty() {
         return Err(StatusCode::BAD_REQUEST); // empty cart, txn rolls back on drop
     }
-    // safety net: add_to_cart blocks this too
     if lines.iter().any(|(_, p)| p.seller_id == user_id) {
-        return Err(StatusCode::CONFLICT); // cannot buy your own products
+        return Err(StatusCode::CONFLICT); // own product still in the cart
     }
+
+    // negotiated prices this buyer has agreed with sellers
+    let product_ids: Vec<i32> = lines.iter().map(|(_, p)| p.id).collect();
+    let deals = load_deals(&txn, user_id, product_ids.clone()).await?;
+    let unit = |p: &products::Model| deal_price(p.price, deals.get(&p.id).copied());
 
     // one order per seller
     let mut by_seller: HashMap<i32, Vec<(cart_items::Model, products::Model)>> = HashMap::new();
@@ -51,7 +57,7 @@ pub async fn checkout(
     for (seller_id, group) in by_seller {
         let total: i64 = group
             .iter()
-            .map(|(item, p)| p.price * item.quantity as i64)
+            .map(|(item, p)| unit(p) * item.quantity as i64)
             .sum();
 
         let order = orders::ActiveModel {
@@ -71,7 +77,7 @@ pub async fn checkout(
                 order_id: Set(order.id),
                 product_id: Set(Some(p.id)),
                 name: Set(p.name.clone()),
-                unit_price: Set(p.price),
+                unit_price: Set(unit(p)),
                 quantity: Set(item.quantity),
                 ..Default::default()
             })
@@ -86,6 +92,16 @@ pub async fn checkout(
     }
     order_ids.sort();
 
+    // each agreed price is used once
+    conversations::Entity::update_many()
+        .col_expr(conversations::Column::AgreedPrice, Expr::value(None::<i64>))
+        .filter(conversations::Column::BuyerId.eq(user_id))
+        .filter(conversations::Column::ProductId.is_in(product_ids))
+        .filter(conversations::Column::AgreedPrice.is_not_null())
+        .exec(&txn)
+        .await
+        .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
+
     cart_items::Entity::delete_many()
         .filter(cart_items::Column::UserId.eq(user_id))
         .exec(&txn)
@@ -98,6 +114,7 @@ pub async fn checkout(
 
     Ok((StatusCode::CREATED, Json(CheckoutResponse { order_ids })))
 }
+
 // buyer_view: contact shown is the seller; otherwise it's the buyer
 async fn build_details(
     conn: &DatabaseConnection,

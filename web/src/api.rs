@@ -108,7 +108,9 @@ pub async fn add_to_cart_request(token: &str, product_id: i32) -> Result<(), Api
 pub struct CartLine {
     pub product_id: i32,
     pub name: String,
+    pub list_price: i64,
     pub price: i64,
+    pub negotiated: bool,
     pub quantity: i32,
     pub line_total: i64,
     pub image: Option<String>,
@@ -452,7 +454,15 @@ pub struct Message {
     pub id: i32,
     pub mine: bool,
     pub body: String,
+    pub offer_price: Option<i64>,
+    pub offer_status: Option<String>,
     pub created_at: String,
+}
+
+#[derive(Clone, Deserialize)]
+pub struct OfferState {
+    pub id: i32,
+    pub status: String,
 }
 
 #[derive(Clone, Deserialize)]
@@ -460,9 +470,21 @@ pub struct ChatView {
     pub product_id: i32,
     pub product_name: String,
     pub product_price: i64,
+    pub agreed_price: Option<i64>,
     pub other_name: String,
     pub i_am_seller: bool,
     pub messages: Vec<Message>,
+    pub offers: Vec<OfferState>,
+}
+
+#[derive(Serialize)]
+struct OfferBody {
+    price: i64,
+}
+
+#[derive(Serialize)]
+struct DecisionBody<'a> {
+    status: &'a str,
 }
 
 #[derive(Deserialize)]
@@ -573,4 +595,46 @@ pub async fn fetch_unread(token: &str) -> Result<u64, ApiError> {
         .await
         .map(|r| r.unread)
         .map_err(|_| ApiError::Failed("Unexpected response".to_string()))
+}
+
+pub async fn make_offer_request(token: &str, chat_id: i32, price: i64) -> Result<(), ApiError> {
+    let res = Request::post(&format!("{API}/chats/{chat_id}/offers"))
+        .header("Authorization", &bearer(token))
+        .json(&OfferBody { price })
+        .map_err(|e| ApiError::Failed(e.to_string()))?
+        .send()
+        .await
+        .map_err(|_| unreachable())?;
+
+    match res.status() {
+        201 => Ok(()),
+        400 => Err(ApiError::Failed("Enter a price above 0".to_string())),
+        404 => Err(ApiError::Failed("Chat not found".to_string())),
+        s => Err(failed(s)),
+    }
+}
+
+pub async fn decide_offer_request(
+    token: &str,
+    chat_id: i32,
+    message_id: i32,
+    status: &str,
+) -> Result<(), ApiError> {
+    let res = Request::put(&format!("{API}/chats/{chat_id}/offers/{message_id}"))
+        .header("Authorization", &bearer(token))
+        .json(&DecisionBody { status })
+        .map_err(|e| ApiError::Failed(e.to_string()))?
+        .send()
+        .await
+        .map_err(|_| unreachable())?;
+
+    match res.status() {
+        200 => Ok(()),
+        403 => Err(ApiError::Failed("You can't answer your own offer".to_string())),
+        404 => Err(ApiError::Failed("Offer not found".to_string())),
+        409 => Err(ApiError::Failed(
+            "That offer was already answered or replaced".to_string(),
+        )),
+        s => Err(failed(s)),
+    }
 }

@@ -25,3 +25,12 @@ pub fn clock(rfc3339: &str) -> String {
     let d = js_sys::Date::new(&wasm_bindgen::JsValue::from_str(&format!("{base}Z")));
     format!("{:02}:{:02}", d.get_hours(), d.get_minutes())
 }
+pub fn offer_label(s: &str) -> &'static str {
+    match s {
+        "pending" => "Waiting",
+        "accepted" => "Accepted",
+        "declined" => "Declined",
+        "superseded" => "Replaced",
+        _ => "",
+    }
+}
