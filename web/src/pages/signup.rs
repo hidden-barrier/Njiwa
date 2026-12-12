@@ -1,15 +1,11 @@
 use leptos::prelude::*;
 use leptos::task::spawn_local;
-use leptos_router::hooks::use_navigate;
 
-use crate::api::{login_request, signup_request, SignupBody};
-use crate::auth::Auth;
+use crate::api::{SignupBody, signup_request};
 use crate::components::Field;
 
 #[component]
 pub fn SignupPage() -> impl IntoView {
-    let auth = expect_context::<Auth>();
-    let navigate = use_navigate();
     let username = RwSignal::new(String::new());
     let firstname = RwSignal::new(String::new());
     let lastname = RwSignal::new(String::new());
@@ -17,10 +13,10 @@ pub fn SignupPage() -> impl IntoView {
     let email = RwSignal::new(String::new());
     let password = RwSignal::new(String::new());
     let (error, set_error) = signal(None::<String>);
+    let (success, set_success) = signal(None::<String>);
 
     let on_submit = move |ev: leptos::ev::SubmitEvent| {
         ev.prevent_default();
-        let navigate = navigate.clone();
         let body = SignupBody {
             username: username.get_untracked(),
             firstname: firstname.get_untracked(),
@@ -29,19 +25,18 @@ pub fn SignupPage() -> impl IntoView {
             email: email.get_untracked(),
             password: password.get_untracked(),
         };
-        let (e, p) = (body.email.clone(), body.password.clone());
         spawn_local(async move {
-            if let Err(msg) = signup_request(body).await {
-                set_error.set(Some(msg));
-                return;
-            }
-            // account created, log straight in
-            match login_request(e, p).await {
-                Ok(token) => {
-                    auth.set(token);
-                    navigate("/", Default::default());
+            match signup_request(body).await {
+                Ok(()) => {
+                    set_error.set(None);
+                    set_success.set(Some(
+                        "Check your email for a verification link. Your account will be created after you verify it.".to_string(),
+                    ));
                 }
-                Err(msg) => set_error.set(Some(msg)),
+                Err(msg) => {
+                    set_success.set(None);
+                    set_error.set(Some(msg));
+                }
             }
         });
     };
@@ -54,8 +49,9 @@ pub fn SignupPage() -> impl IntoView {
             <Field label="Last name" kind="text" value=lastname />
             <Field label="Phone" kind="tel" value=phone />
             <Field label="Email" kind="email" value=email />
-            <Field label="Password" kind="password" value=password />
+            <Field label="Password (at least 8 characters)" kind="password" value=password />
             {move || error.get().map(|m| view! { <p class="error">{m}</p> })}
+            {move || success.get().map(|m| view! { <p class="notice">{m}</p> })}
             <button class="btn solid" type="submit">"Sign up"</button>
         </form>
     }

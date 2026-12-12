@@ -1,10 +1,10 @@
-use leptos::prelude::*;
-use leptos_router::components::A;
 use gloo_timers::future::TimeoutFuture;
+use leptos::prelude::*;
 use leptos::task::spawn_local;
+use leptos_router::components::A;
 
-use crate::api::{fetch_unread, ApiError};
-use crate::auth::{Auth, Unread};
+use crate::api::{ApiError, fetch_pending_sales_count, fetch_unread};
+use crate::auth::{Auth, PendingSales, Unread};
 
 #[component]
 pub fn Field(label: &'static str, kind: &'static str, value: RwSignal<String>) -> impl IntoView {
@@ -24,6 +24,7 @@ pub fn Field(label: &'static str, kind: &'static str, value: RwSignal<String>) -
 pub fn Header() -> impl IntoView {
     let auth = expect_context::<Auth>();
     let unread = expect_context::<Unread>().0;
+    let pending_sales = expect_context::<PendingSales>().0;
     let alive = RwSignal::new(true);
     on_cleanup(move || alive.set(false));
 
@@ -37,8 +38,17 @@ pub fn Header() -> impl IntoView {
     let check = move || {
         let Some(token) = auth.token_untracked() else {
             unread.set(0);
+            pending_sales.set(0);
             return;
         };
+        let sales_token = token.clone();
+        spawn_local(async move {
+            match fetch_pending_sales_count(&sales_token).await {
+                Ok(count) => pending_sales.set(count),
+                Err(ApiError::Unauthorized) => auth.clear(),
+                Err(ApiError::Failed(_)) => {}
+            }
+        });
         spawn_local(async move {
             match fetch_unread(&token).await {
                 Ok(n) => unread.set(n),
@@ -100,7 +110,12 @@ pub fn Header() -> impl IntoView {
                         <summary>"Account"</summary>
                         <div class="menu-list" on:click=close_menu>
                             <A href="/orders">"My orders"</A>
-                            <A href="/sales">"Sales"</A>
+                            <A href="/sales">
+                                "Sales"
+                                {move || (pending_sales.get() > 0).then(|| view! {
+                                    <span class="dot">{pending_sales.get()}</span>
+                                })}
+                            </A>
                             <A href="/listings">"My listings"</A>
                             <a href="#" on:click=move |ev| {
                                 ev.prevent_default();

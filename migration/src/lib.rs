@@ -11,6 +11,8 @@ mod m20261105_112918_rename_admin_to_seller;
 mod m20261105_120245_marketplace_payments;
 mod m20261206_133612_chat;
 mod m20261206_143702_read_markers;
+mod m20261208_090000_pending_signups;
+mod m20261212_000000_password_reset_tokens;
 
 pub struct Migrator;
 
@@ -29,6 +31,8 @@ impl MigratorTrait for Migrator {
             Box::new(m20261105_120245_marketplace_payments::Migration),
             Box::new(m20261206_133612_chat::Migration),
             Box::new(m20261206_143702_read_markers::Migration),
+            Box::new(m20261208_090000_pending_signups::Migration),
+            Box::new(m20261212_000000_password_reset_tokens::Migration),
         ]
     }
 }

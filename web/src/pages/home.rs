@@ -3,7 +3,7 @@ use leptos::task::spawn_local;
 use leptos_router::components::A;
 use leptos_router::hooks::use_navigate;
 
-use crate::api::{add_to_cart_request, fetch_products, ApiError, Product};
+use crate::api::{ApiError, Product, add_to_cart_request, fetch_products};
 use crate::auth::Auth;
 use crate::config::API;
 use crate::util::money;

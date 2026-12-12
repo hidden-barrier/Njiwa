@@ -4,9 +4,16 @@ use axum::{
 };
 use jsonwebtoken::{DecodingKey, Validation, decode};
 use sea_orm::{DatabaseConnection, EntityTrait};
+use std::sync::OnceLock;
 
 use crate::entities::users;
 use crate::models::Claims;
+
+static JWT_SECRET: OnceLock<String> = OnceLock::new();
+
+pub fn jwt_secret() -> &'static str {
+    JWT_SECRET.get_or_init(|| std::env::var("JWT_SECRET").expect("JWT_SECRET not set"))
+}
 
 pub struct AuthUser(pub i32);
 impl<S: Send + Sync> FromRequestParts<S> for AuthUser {
@@ -23,11 +30,9 @@ impl<S: Send + Sync> FromRequestParts<S> for AuthUser {
             .strip_prefix("Bearer ")
             .ok_or(StatusCode::UNAUTHORIZED)?;
 
-        let secret = std::env::var("JWT_SECRET").map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
-
         let data = decode::<Claims>(
             token,
-            &DecodingKey::from_secret(secret.as_bytes()),
+            &DecodingKey::from_secret(jwt_secret().as_bytes()),
             &Validation::default(),
         )
         .map_err(|_| StatusCode::UNAUTHORIZED)?;

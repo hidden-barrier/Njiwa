@@ -1,7 +1,7 @@
 use axum::{
+    Json,
     extract::{Path, State},
     http::StatusCode,
-    Json,
 };
 use sea_orm::{
     ActiveModelTrait, ActiveValue::Set, ColumnTrait, DatabaseConnection, EntityTrait, QueryFilter,
@@ -28,11 +28,11 @@ pub async fn pay_order(
 
     // must be this user's order, and still unpaid
     let order = orders::Entity::find_by_id(order_id)
-    .filter(orders::Column::UserId.eq(user_id))
-    .one(&conn) 
-    .await
-    .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?
-    .ok_or(StatusCode::NOT_FOUND)?;
+        .filter(orders::Column::UserId.eq(user_id))
+        .one(&conn)
+        .await
+        .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?
+        .ok_or(StatusCode::NOT_FOUND)?;
 
     if order.status != "pending" {
         return Err(StatusCode::CONFLICT);
@@ -40,11 +40,11 @@ pub async fn pay_order(
 
     // dont charge twice while a request is still in flight
     let in_flight = payments::Entity::find()
-    .filter(payments::Column::OrderId.eq(order.id))
-    .filter(payments::Column::Status.eq("pending"))
-    .one(&conn) 
-    .await
-    .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
+        .filter(payments::Column::OrderId.eq(order.id))
+        .filter(payments::Column::Status.eq("pending"))
+        .one(&conn)
+        .await
+        .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
     if in_flight.is_some() {
         return Err(StatusCode::CONFLICT);
     }
@@ -68,9 +68,9 @@ pub async fn pay_order(
         Ok(Some(provider_ref)) => {
             let mut am: payments::ActiveModel = payment.clone().into();
             am.provider_ref = Set(Some(provider_ref));
-            am.update(&conn) 
-            .await
-            .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
+            am.update(&conn)
+                .await
+                .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
         }
         Ok(None) => {}
         Err(_) => {
@@ -87,7 +87,7 @@ pub async fn pay_order(
         Json(PayResponse {
             payment_id: payment.id,
             reference,
-            status: "pending".to_string()
+            status: "pending".to_string(),
         }),
     ))
 }

@@ -34,6 +34,7 @@ pub fn LoginPage() -> impl IntoView {
             <h2>"Log in"</h2>
             <Field label="Email" kind="email" value=email />
             <Field label="Password" kind="password" value=password />
+            <a href="/forgot-password">"Forgot your password?"</a>
             {move || error.get().map(|m| view! { <p class="error">{m}</p> })}
             <button class="btn solid" type="submit">"Log in"</button>
         </form>

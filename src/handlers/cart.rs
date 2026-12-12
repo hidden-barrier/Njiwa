@@ -4,8 +4,8 @@ use axum::{
     http::StatusCode,
 };
 use sea_orm::{
-    ActiveModelTrait, ActiveValue::Set, ColumnTrait, DatabaseConnection, EntityTrait,
-    QueryFilter, QueryOrder, ConnectionTrait,
+    ActiveModelTrait, ActiveValue::Set, ColumnTrait, ConnectionTrait, DatabaseConnection,
+    EntityTrait, QueryFilter, QueryOrder,
 };
 use std::collections::HashMap;
 
@@ -183,4 +183,25 @@ pub async fn load_deals<C: ConnectionTrait>(
         .into_iter()
         .filter_map(|c| c.agreed_price.map(|a| (c.product_id, a)))
         .collect())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::deal_price;
+
+    #[test]
+    fn agreed_price_below_list_is_used() {
+        assert_eq!(deal_price(18_000, Some(17_000)), 17_000);
+    }
+
+    #[test]
+    fn agreed_price_at_or_above_list_is_ignored() {
+        assert_eq!(deal_price(18_000, Some(18_000)), 18_000);
+        assert_eq!(deal_price(18_000, Some(19_000)), 18_000);
+    }
+
+    #[test]
+    fn no_agreed_price_uses_list_price() {
+        assert_eq!(deal_price(18_000, None), 18_000);
+    }
 }

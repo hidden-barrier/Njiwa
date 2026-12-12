@@ -2,13 +2,14 @@ use leptos::prelude::*;
 use leptos::task::spawn_local;
 use leptos_router::hooks::use_navigate;
 
-use crate::api::{fetch_orders, set_order_status_request, ApiError, Order};
-use crate::auth::Auth;
+use crate::api::{ApiError, Order, fetch_orders, set_order_status_request};
+use crate::auth::{Auth, PendingSales};
 use crate::util::{money, status_label};
 
 #[component]
 pub fn SalesPage() -> impl IntoView {
     let auth = expect_context::<Auth>();
+    let pending_sales = expect_context::<PendingSales>().0;
     let navigate = use_navigate();
 
     let orders = RwSignal::new(Vec::<Order>::new());
@@ -31,6 +32,11 @@ pub fn SalesPage() -> impl IntoView {
         spawn_local(async move {
             match fetch_orders(&token, "/seller/orders").await {
                 Ok(list) => {
+                    pending_sales.set(
+                        list.iter()
+                            .filter(|order| order.status == "pending")
+                            .count() as u64,
+                    );
                     orders.set(list);
                     loaded.set(true);
                     message.set(None);

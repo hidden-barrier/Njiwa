@@ -4,7 +4,7 @@ use leptos::task::spawn_local;
 use leptos_router::components::A;
 use leptos_router::hooks::use_navigate;
 
-use crate::api::{fetch_chats, ApiError, ChatSummary};
+use crate::api::{ApiError, ChatSummary, fetch_chats};
 use crate::auth::Auth;
 use crate::util::clock;
 

@@ -4,7 +4,7 @@ use leptos_router::hooks::use_navigate;
 use wasm_bindgen::JsCast;
 use web_sys::{File, HtmlInputElement};
 
-use crate::api::{create_product_request, upload_product_image_request, ApiError};
+use crate::api::{ApiError, create_product_request, upload_product_image_request};
 use crate::auth::Auth;
 
 const MAX_IMAGE_BYTES: usize = 5 * 1024 * 1024;
@@ -41,7 +41,9 @@ pub fn SellPage() -> impl IntoView {
     let on_file = move |ev: leptos::ev::Event| {
         message.set(None);
         let Some(target) = ev.target() else { return };
-        let Ok(input) = target.dyn_into::<HtmlInputElement>() else { return };
+        let Ok(input) = target.dyn_into::<HtmlInputElement>() else {
+            return;
+        };
         let Some(files) = input.files() else {
             selected_image.set(None);
             return;
@@ -102,14 +104,20 @@ pub fn SellPage() -> impl IntoView {
 
         let prod_name = name.get_untracked().trim().to_string();
         let raw_desc = description.get_untracked().trim().to_string();
-        let prod_desc = if raw_desc.is_empty() { None } else { Some(raw_desc) };
+        let prod_desc = if raw_desc.is_empty() {
+            None
+        } else {
+            Some(raw_desc)
+        };
 
         let Ok(price) = price_input.get_untracked().trim().parse::<i64>() else {
             message.set(Some("Enter a valid price".to_string()));
             return;
         };
         if prod_name.is_empty() || price < 0 {
-            message.set(Some("Name is required and price must be 0 or more".to_string()));
+            message.set(Some(
+                "Name is required and price must be 0 or more".to_string(),
+            ));
             return;
         }
 
@@ -131,7 +139,8 @@ pub fn SellPage() -> impl IntoView {
                         {
                             Ok(()) => {
                                 clear_form();
-                                success.set(Some(format!("Listed product #{product_id} with image.")));
+                                success
+                                    .set(Some(format!("Listed product #{product_id} with image.")));
                             }
                             Err(ApiError::Unauthorized) => needs_login.set(true),
                             Err(ApiError::Failed(m)) => {

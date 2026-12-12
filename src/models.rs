@@ -16,6 +16,22 @@ pub struct Signup {
     pub password: String,
 }
 
+#[derive(Deserialize)]
+pub struct VerifySignup {
+    pub token: String,
+}
+
+#[derive(Deserialize)]
+pub struct PasswordResetRequest {
+    pub email: String,
+}
+
+#[derive(Deserialize)]
+pub struct PasswordReset {
+    pub token: String,
+    pub password: String,
+}
+
 #[derive(Serialize, Deserialize)]
 pub struct Claims {
     pub sub: i32,
@@ -123,6 +139,11 @@ pub struct OrderDetail {
 #[derive(Deserialize)]
 pub struct SetStatus {
     pub status: String,
+}
+
+#[derive(Serialize)]
+pub struct PendingSalesCount {
+    pub count: u64,
 }
 
 #[allow(dead_code)]

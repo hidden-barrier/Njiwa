@@ -25,3 +25,6 @@ impl Auth {
 }
 #[derive(Clone, Copy)]
 pub struct Unread(pub RwSignal<u64>);
+
+#[derive(Clone, Copy)]
+pub struct PendingSales(pub RwSignal<u64>);

@@ -1,4 +1,4 @@
-use serde_json::{json, Value};
+use serde_json::{Value, json};
 
 fn base_url() -> &'static str {
     match std::env::var("AIRTEL_ENV").as_deref() {
@@ -12,15 +12,15 @@ async fn token(client: &reqwest::Client) -> Result<String, ()> {
     let secret = std::env::var("AIRTEL_CLIENT_SECRET").map_err(|_| ())?;
 
     let res = client
-    .post(format!("{}/auth/oauth2/token", base_url()))
-    .json(&json!({
-        "client_id": id,
-        "client_secret": secret,
-        "grant_type": "client_credentials",
-    }))
-    .send()
-    .await
-    .map_err(|_| ())?;
+        .post(format!("{}/auth/oauth2/token", base_url()))
+        .json(&json!({
+            "client_id": id,
+            "client_secret": secret,
+            "grant_type": "client_credentials",
+        }))
+        .send()
+        .await
+        .map_err(|_| ())?;
 
     let body: Value = res.json().await.map_err(|_| ())?;
     match body["access_token"].as_str() {
@@ -32,7 +32,7 @@ async fn token(client: &reqwest::Client) -> Result<String, ()> {
     }
 }
 
-// no country code 
+// no country code
 pub fn msisdn(phone: &str) -> String {
     let digits: String = phone.chars().filter(|c| c.is_ascii_digit()).collect();
     let digits = digits.strip_prefix("265").unwrap_or(&digits).to_string();
@@ -61,15 +61,14 @@ pub async fn collect(phone: &str, amount: i64, reference: &str) -> Result<Option
     .await
     .map_err(|_| ())?;
 
-let status = res.status();
-let text = res.text().await.map_err(|_| ())?;
-println!("airtel collect status {status}: {text}");
-let body: Value = serde_json::from_str(&text).map_err(|_| ())?;
+    let status = res.status();
+    let text = res.text().await.map_err(|_| ())?;
+    println!("airtel collect status {status}: {text}");
+    let body: Value = serde_json::from_str(&text).map_err(|_| ())?;
 
-if body["status"]["success"].as_bool() == Some(true) {
-    Ok(None)
-} else {
-    Err(())
-}
-
+    if body["status"]["success"].as_bool() == Some(true) {
+        Ok(None)
+    } else {
+        Err(())
+    }
 }

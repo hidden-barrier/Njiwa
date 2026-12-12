@@ -4,7 +4,7 @@ use leptos_router::components::A;
 use leptos_router::hooks::use_navigate;
 
 use crate::api::{
-    delete_product_request, fetch_my_products, update_product_request, ApiError, Product,
+    ApiError, Product, delete_product_request, fetch_my_products, update_product_request,
 };
 use crate::auth::Auth;
 use crate::config::API;
@@ -68,13 +68,19 @@ pub fn ListingsPage() -> impl IntoView {
         };
         let name = edit_name.get_untracked().trim().to_string();
         let raw_desc = edit_desc.get_untracked().trim().to_string();
-        let desc = if raw_desc.is_empty() { None } else { Some(raw_desc) };
+        let desc = if raw_desc.is_empty() {
+            None
+        } else {
+            Some(raw_desc)
+        };
         let Ok(price) = edit_price.get_untracked().trim().parse::<i64>() else {
             message.set(Some("Enter a valid price".to_string()));
             return;
         };
         if name.is_empty() || price < 0 {
-            message.set(Some("Name is required and price must be 0 or more".to_string()));
+            message.set(Some(
+                "Name is required and price must be 0 or more".to_string(),
+            ));
             return;
         }
         spawn_local(async move {

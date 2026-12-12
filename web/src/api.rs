@@ -61,8 +61,77 @@ pub async fn signup_request(body: SignupBody) -> Result<(), String> {
         .map_err(|_| "Can't reach the server".to_string())?;
 
     match res.status() {
-        201 => Ok(()),
+        202 => Ok(()),
         409 => Err("That username or email is already taken".to_string()),
+        400 => Err(
+            "Check the signup details and use a password with at least 8 characters".to_string(),
+        ),
+        503 => Err("We couldn't send the verification email. Please try again later.".to_string()),
+        _ => Err("Something went wrong".to_string()),
+    }
+}
+
+#[derive(Serialize)]
+struct VerifyEmailBody<'a> {
+    token: &'a str,
+}
+
+pub async fn verify_email_request(token: &str) -> Result<(), String> {
+    let res = Request::post(&format!("{API}/signup/verify"))
+        .json(&VerifyEmailBody { token })
+        .map_err(|e| e.to_string())?
+        .send()
+        .await
+        .map_err(|_| "Can't reach the server".to_string())?;
+
+    match res.status() {
+        200 => Ok(()),
+        400 | 401 => Err("This verification link is invalid or has expired".to_string()),
+        409 => Err("An account already exists for this username or email".to_string()),
+        _ => Err("Something went wrong".to_string()),
+    }
+}
+
+#[derive(Serialize)]
+struct PasswordResetRequestBody<'a> {
+    email: &'a str,
+}
+
+pub async fn request_password_reset(email: &str) -> Result<(), String> {
+    let res = Request::post(&format!("{API}/password/forgot"))
+        .json(&PasswordResetRequestBody { email })
+        .map_err(|e| e.to_string())?
+        .send()
+        .await
+        .map_err(|_| "Can't reach the server".to_string())?;
+
+    match res.status() {
+        202 => Ok(()),
+        400 => Err("Enter a valid email address".to_string()),
+        429 => Err("Too many requests. Please wait before trying again.".to_string()),
+        _ => Err("Something went wrong".to_string()),
+    }
+}
+
+#[derive(Serialize)]
+struct PasswordResetBody<'a> {
+    token: &'a str,
+    password: &'a str,
+}
+
+pub async fn reset_password(token: &str, password: &str) -> Result<(), String> {
+    let res = Request::post(&format!("{API}/password/reset"))
+        .json(&PasswordResetBody { token, password })
+        .map_err(|e| e.to_string())?
+        .send()
+        .await
+        .map_err(|_| "Can't reach the server".to_string())?;
+
+    match res.status() {
+        200 => Ok(()),
+        400 => Err("Use a valid reset link and a password with at least 8 characters".to_string()),
+        401 => Err("This password reset link is invalid or has expired".to_string()),
+        429 => Err("Too many attempts. Please wait before trying again.".to_string()),
         _ => Err("Something went wrong".to_string()),
     }
 }
@@ -88,12 +157,15 @@ pub enum ApiError {
 
 pub async fn add_to_cart_request(token: &str, product_id: i32) -> Result<(), ApiError> {
     let res = Request::post(&format!("{API}/cart"))
-    .header("Authorization", &format!("Bearer {token}"))
-    .json(&AddToCartBody {product_id, quantity: 1})
-    .map_err(|e| ApiError::Failed(e.to_string()))?
-    .send()
-    .await
-    .map_err(|_| ApiError::Failed("Can't reach the server".to_string()))?;
+        .header("Authorization", &format!("Bearer {token}"))
+        .json(&AddToCartBody {
+            product_id,
+            quantity: 1,
+        })
+        .map_err(|e| ApiError::Failed(e.to_string()))?
+        .send()
+        .await
+        .map_err(|_| ApiError::Failed("Can't reach the server".to_string()))?;
 
     match res.status() {
         200 => Ok(()),
@@ -102,7 +174,7 @@ pub async fn add_to_cart_request(token: &str, product_id: i32) -> Result<(), Api
         404 => Err(ApiError::Failed("Product no longer exists".to_string())),
         _ => Err(ApiError::Failed("Something went wrong".to_string())),
     }
-} 
+}
 
 #[derive(Clone, Deserialize)]
 pub struct CartLine {
@@ -138,9 +210,9 @@ fn bearer(token: &str) -> String {
 
 fn failed(status: u16) -> ApiError {
     match status {
-         401 => ApiError::Unauthorized,
-         404 => ApiError::Failed("Item not found".to_string()),
-         s => ApiError::Failed(format!("Something went wrong ({s})")),
+        401 => ApiError::Unauthorized,
+        404 => ApiError::Failed("Item not found".to_string()),
+        s => ApiError::Failed(format!("Something went wrong ({s})")),
     }
 }
 
@@ -150,57 +222,65 @@ fn unreachable() -> ApiError {
 
 pub async fn fetch_cart(token: &str) -> Result<CartView, ApiError> {
     let res = Request::get(&format!("{API}/cart"))
-    .header("Authorization", &bearer(token))
-    .send()
-    .await
-    .map_err(|_| unreachable())?;
+        .header("Authorization", &bearer(token))
+        .send()
+        .await
+        .map_err(|_| unreachable())?;
 
     if res.status() != 200 {
         return Err(failed(res.status()));
     }
     res.json::<CartView>()
-    .await
-    .map_err(|_| ApiError::Failed("unexpected response".to_string()))
+        .await
+        .map_err(|_| ApiError::Failed("unexpected response".to_string()))
 }
 
 pub async fn set_quantity(token: &str, product_id: i32, quantity: i32) -> Result<(), ApiError> {
     let res = Request::put(&format!("{API}/cart/{product_id}"))
-    .header("Authorization", &bearer(token))
-    .json(&QuantityBody {quantity})
-    .map_err(|e| ApiError::Failed(e.to_string()))?
-    .send()
-    .await
-    .map_err(|_| unreachable())?;
+        .header("Authorization", &bearer(token))
+        .json(&QuantityBody { quantity })
+        .map_err(|e| ApiError::Failed(e.to_string()))?
+        .send()
+        .await
+        .map_err(|_| unreachable())?;
 
-    if res.ok() {Ok(())} else {Err(failed(res.status()))}
+    if res.ok() {
+        Ok(())
+    } else {
+        Err(failed(res.status()))
+    }
 }
 
 pub async fn remove_item(token: &str, product_id: i32) -> Result<(), ApiError> {
     let res = Request::delete(&format!("{API}/cart/{product_id}"))
-    .header("Authorization", &bearer(token))
-    .send()
-    .await
-    .map_err(|_| unreachable())?;
+        .header("Authorization", &bearer(token))
+        .send()
+        .await
+        .map_err(|_| unreachable())?;
 
-    if res.ok() {Ok(())} else {Err(failed(res.status()))}
+    if res.ok() {
+        Ok(())
+    } else {
+        Err(failed(res.status()))
+    }
 }
 
 pub async fn checkout_request(token: &str) -> Result<usize, ApiError> {
     let res = Request::post(&format!("{API}/checkout"))
-    .header("Authorization", &bearer(token))
-    .send()
-    .await
-    .map_err(|_| unreachable())?;
+        .header("Authorization", &bearer(token))
+        .send()
+        .await
+        .map_err(|_| unreachable())?;
 
     match res.status() {
         201 => res
-        .json::<CheckoutResp>()
-        .await
-        .map(|r| r.order_ids.len())
-        .map_err(|_| ApiError::Failed("Unexpected response".to_string())),
+            .json::<CheckoutResp>()
+            .await
+            .map(|r| r.order_ids.len())
+            .map_err(|_| ApiError::Failed("Unexpected response".to_string())),
         400 => Err(ApiError::Failed("Your cart is empty".to_string())),
         409 => Err(ApiError::Failed(
-        "Your cart has a product you listed yourself. Remove it to continue.".to_string(),
+            "Your cart has a product you listed yourself. Remove it to continue.".to_string(),
         )),
         s => Err(failed(s)),
     }
@@ -241,6 +321,27 @@ pub async fn fetch_orders(token: &str, path: &str) -> Result<Vec<Order>, ApiErro
     }
     res.json::<Vec<Order>>()
         .await
+        .map_err(|_| ApiError::Failed("Unexpected response".to_string()))
+}
+
+#[derive(Deserialize)]
+struct PendingSalesCountResp {
+    count: u64,
+}
+
+pub async fn fetch_pending_sales_count(token: &str) -> Result<u64, ApiError> {
+    let res = Request::get(&format!("{API}/seller/orders/pending-count"))
+        .header("Authorization", &bearer(token))
+        .send()
+        .await
+        .map_err(|_| unreachable())?;
+
+    if res.status() != 200 {
+        return Err(failed(res.status()));
+    }
+    res.json::<PendingSalesCountResp>()
+        .await
+        .map(|response| response.count)
         .map_err(|_| ApiError::Failed("Unexpected response".to_string()))
 }
 
@@ -338,12 +439,8 @@ pub async fn upload_product_image_request(
     let opts = web_sys::FilePropertyBag::new();
     opts.set_type(mime_type);
 
-    let file = web_sys::File::new_with_buffer_source_sequence_and_options(
-        &parts,
-        filename,
-        &opts,
-    )
-    .map_err(|_| ApiError::Failed("Failed to create file part".to_string()))?;
+    let file = web_sys::File::new_with_buffer_source_sequence_and_options(&parts, filename, &opts)
+        .map_err(|_| ApiError::Failed("Failed to create file part".to_string()))?;
 
     form.append_with_blob_and_filename("image", &file, filename)
         .map_err(|_| ApiError::Failed("Failed to attach image".to_string()))?;
@@ -630,7 +727,9 @@ pub async fn decide_offer_request(
 
     match res.status() {
         200 => Ok(()),
-        403 => Err(ApiError::Failed("You can't answer your own offer".to_string())),
+        403 => Err(ApiError::Failed(
+            "You can't answer your own offer".to_string(),
+        )),
         404 => Err(ApiError::Failed("Offer not found".to_string())),
         409 => Err(ApiError::Failed(
             "That offer was already answered or replaced".to_string(),

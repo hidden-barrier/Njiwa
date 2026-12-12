@@ -2,7 +2,7 @@ use leptos::prelude::*;
 use leptos::task::spawn_local;
 use leptos_router::hooks::use_navigate;
 
-use crate::api::{cancel_order_request, fetch_orders, ApiError, Order};
+use crate::api::{ApiError, Order, cancel_order_request, fetch_orders};
 use crate::auth::Auth;
 use crate::util::{money, status_label};
 
@@ -47,6 +47,16 @@ pub fn OrdersPage() -> impl IntoView {
             needs_login.set(true);
             return;
         };
+        let confirmed = web_sys::window()
+            .and_then(|window| {
+                window
+                    .confirm_with_message("Cancel this pending order?")
+                    .ok()
+            })
+            .unwrap_or(false);
+        if !confirmed {
+            return;
+        }
         spawn_local(async move {
             match cancel_order_request(&token, order_id).await {
                 Ok(()) => reload(),

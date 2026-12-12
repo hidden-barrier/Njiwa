@@ -1,7 +1,7 @@
 use axum::{
+    Json,
     extract::{Path, Query, State},
     http::StatusCode,
-    Json,
 };
 use sea_orm::sea_query::Expr;
 use sea_orm::{
@@ -15,6 +15,8 @@ use crate::models::{
     ChatStarted, ChatSummary, ChatView, MessageView, MessagesQuery, NewOffer, OfferDecision,
     OfferState, SendMessage, UnreadCount,
 };
+use crate::rate_limit;
+use std::time::Duration;
 
 fn db_err<E>(_: E) -> StatusCode {
     StatusCode::INTERNAL_SERVER_ERROR
@@ -98,7 +100,9 @@ pub async fn start_chat(
         }
     };
 
-    Ok(Json(ChatStarted { conversation_id: id }))
+    Ok(Json(ChatStarted {
+        conversation_id: id,
+    }))
 }
 
 pub async fn get_chat(
@@ -109,7 +113,11 @@ pub async fn get_chat(
 ) -> Result<Json<ChatView>, StatusCode> {
     let chat = load_chat(&conn, chat_id, user_id).await?;
     let i_am_seller = chat.seller_id == user_id;
-    let other_id = if i_am_seller { chat.buyer_id } else { chat.seller_id };
+    let other_id = if i_am_seller {
+        chat.buyer_id
+    } else {
+        chat.seller_id
+    };
 
     let product = products::Entity::find_by_id(chat.product_id)
         .one(&conn)
@@ -142,29 +150,29 @@ pub async fn get_chat(
         })
         .collect();
     if let Some(last) = msgs.last() {
-    if last.id > my_marker(&chat, user_id) {
-        let mut am: conversations::ActiveModel = chat.clone().into();
-        if i_am_seller {
-            am.seller_last_read = Set(last.id);
-        } else {
-            am.buyer_last_read = Set(last.id);
+        if last.id > my_marker(&chat, user_id) {
+            let mut am: conversations::ActiveModel = chat.clone().into();
+            if i_am_seller {
+                am.seller_last_read = Set(last.id);
+            } else {
+                am.buyer_last_read = Set(last.id);
+            }
+            am.update(&conn).await.map_err(db_err)?;
         }
-        am.update(&conn).await.map_err(db_err)?;
     }
-}
     let offers: Vec<OfferState> = messages::Entity::find()
-    .filter(messages::Column::ConversationId.eq(chat.id))
-    .filter(messages::Column::OfferPrice.is_not_null())
-    .order_by_asc(messages::Column::Id)
-    .all(&conn)
-    .await
-    .map_err(db_err)?
-    .into_iter()
-    .map(|m| OfferState {
-        id: m.id,
-        status: m.offer_status.unwrap_or_default(),
-    })
-    .collect();
+        .filter(messages::Column::ConversationId.eq(chat.id))
+        .filter(messages::Column::OfferPrice.is_not_null())
+        .order_by_asc(messages::Column::Id)
+        .all(&conn)
+        .await
+        .map_err(db_err)?
+        .into_iter()
+        .map(|m| OfferState {
+            id: m.id,
+            status: m.offer_status.unwrap_or_default(),
+        })
+        .collect();
     Ok(Json(ChatView {
         id: chat.id,
         product_id: product.id,
@@ -184,6 +192,9 @@ pub async fn send_message(
     Path(chat_id): Path<i32>,
     Json(body): Json<SendMessage>,
 ) -> Result<StatusCode, StatusCode> {
+    if !rate_limit::allow(user_id, "chat-message", 30, Duration::from_secs(60)) {
+        return Err(StatusCode::TOO_MANY_REQUESTS);
+    }
     let text = body.body.trim();
     if text.is_empty() || text.chars().count() > 1000 {
         return Err(StatusCode::BAD_REQUEST);
@@ -219,7 +230,11 @@ pub async fn list_chats(
         .map_err(db_err)?;
 
     let other_of = |c: &conversations::Model| {
-        if c.seller_id == user_id { c.buyer_id } else { c.seller_id }
+        if c.seller_id == user_id {
+            c.buyer_id
+        } else {
+            c.seller_id
+        }
     };
 
     let product_ids: Vec<i32> = chats.iter().map(|c| c.product_id).collect();
@@ -314,10 +329,21 @@ pub async fn make_offer(
     Path(chat_id): Path<i32>,
     Json(body): Json<NewOffer>,
 ) -> Result<StatusCode, StatusCode> {
+    if !rate_limit::allow(user_id, "chat-offer", 10, Duration::from_secs(60)) {
+        return Err(StatusCode::TOO_MANY_REQUESTS);
+    }
     if body.price < 1 || body.price > 1_000_000_000 {
         return Err(StatusCode::BAD_REQUEST);
     }
     let chat = load_chat(&conn, chat_id, user_id).await?;
+    let product = products::Entity::find_by_id(chat.product_id)
+        .one(&conn)
+        .await
+        .map_err(db_err)?
+        .ok_or(StatusCode::NOT_FOUND)?;
+    if body.price >= product.price {
+        return Err(StatusCode::BAD_REQUEST);
+    }
 
     let txn = conn.begin().await.map_err(db_err)?;
 
@@ -352,6 +378,9 @@ pub async fn decide_offer(
     Path((chat_id, message_id)): Path<(i32, i32)>,
     Json(body): Json<OfferDecision>,
 ) -> Result<StatusCode, StatusCode> {
+    if !rate_limit::allow(user_id, "offer-decision", 30, Duration::from_secs(60)) {
+        return Err(StatusCode::TOO_MANY_REQUESTS);
+    }
     if body.status != "accepted" && body.status != "declined" {
         return Err(StatusCode::BAD_REQUEST);
     }
@@ -373,17 +402,45 @@ pub async fn decide_offer(
     }
     let price = offer.offer_price.unwrap_or(0);
     let accepted = body.status == "accepted";
+    if accepted {
+        let product = products::Entity::find_by_id(chat.product_id)
+            .one(&conn)
+            .await
+            .map_err(db_err)?
+            .ok_or(StatusCode::NOT_FOUND)?;
+        if price < 1 || price >= product.price {
+            return Err(StatusCode::BAD_REQUEST);
+        }
+    }
 
     let txn = conn.begin().await.map_err(db_err)?;
 
-    let mut om: messages::ActiveModel = offer.into();
-    om.offer_status = Set(Some(body.status.clone()));
-    om.update(&txn).await.map_err(db_err)?;
+    let offer_update = messages::Entity::update_many()
+        .col_expr(
+            messages::Column::OfferStatus,
+            Expr::value(body.status.clone()),
+        )
+        .filter(messages::Column::Id.eq(message_id))
+        .filter(messages::Column::ConversationId.eq(chat.id))
+        .filter(messages::Column::OfferStatus.eq("pending"))
+        .filter(messages::Column::OfferPrice.is_not_null())
+        .exec(&txn)
+        .await
+        .map_err(db_err)?;
+    if offer_update.rows_affected == 0 {
+        return Err(StatusCode::CONFLICT);
+    }
 
     if accepted {
-        let mut cm: conversations::ActiveModel = chat.clone().into();
-        cm.agreed_price = Set(Some(price));
-        cm.update(&txn).await.map_err(db_err)?;
+        let conversation_update = conversations::Entity::update_many()
+            .col_expr(conversations::Column::AgreedPrice, Expr::value(Some(price)))
+            .filter(conversations::Column::Id.eq(chat.id))
+            .exec(&txn)
+            .await
+            .map_err(db_err)?;
+        if conversation_update.rows_affected == 0 {
+            return Err(StatusCode::CONFLICT);
+        }
     }
 
     let text = if accepted {
