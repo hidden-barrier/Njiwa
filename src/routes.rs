@@ -1,10 +1,13 @@
 use axum::{
     Router,
+    body::Body,
     extract::DefaultBodyLimit,
     http::{
-        HeaderValue, Method,
+        HeaderValue, Method, Request,
         header::{AUTHORIZATION, CONTENT_TYPE},
     },
+    middleware::{self, Next},
+    response::Response,
     routing::{get, post, put},
 };
 use sea_orm::DatabaseConnection;
@@ -25,6 +28,22 @@ use crate::handlers::products::{
 use crate::handlers::users::{
     login, request_password_reset, reset_password, signup, verify_signup,
 };
+
+async fn security_headers(request: Request<Body>, next: Next) -> Response {
+    let mut response = next.run(request).await;
+    let headers = response.headers_mut();
+    headers.insert(
+        "x-content-type-options",
+        HeaderValue::from_static("nosniff"),
+    );
+    headers.insert("x-frame-options", HeaderValue::from_static("DENY"));
+    headers.insert("referrer-policy", HeaderValue::from_static("no-referrer"));
+    headers.insert(
+        "permissions-policy",
+        HeaderValue::from_static("camera=(), microphone=(), geolocation=()"),
+    );
+    response
+}
 
 pub fn app(conn: DatabaseConnection) -> Router {
     let site_origin =
@@ -72,4 +91,5 @@ pub fn app(conn: DatabaseConnection) -> Router {
         .nest_service("/uploads", ServeDir::new("uploads"))
         .with_state(conn)
         .layer(cors)
+        .layer(middleware::from_fn(security_headers))
 }

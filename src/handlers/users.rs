@@ -6,14 +6,21 @@ use argon2::{
     Argon2, PasswordHash, PasswordVerifier,
     password_hash::{PasswordHasher, SaltString, rand_core::OsRng},
 };
-use axum::{Json, extract::State, http::StatusCode};
+use axum::{
+    Json,
+    extract::{ConnectInfo, State},
+    http::StatusCode,
+};
 use jsonwebtoken::{EncodingKey, Header, encode};
 use sea_orm::{
     ActiveModelTrait, ActiveValue::Set, ColumnTrait, Condition, DatabaseConnection, DbErr,
     EntityTrait, QueryFilter, QuerySelect, SqlErr, TransactionTrait, sea_query::LockType,
 };
 use sha2::{Digest, Sha256};
-use std::time::{SystemTime, UNIX_EPOCH};
+use std::{
+    net::SocketAddr,
+    time::{Duration, SystemTime, UNIX_EPOCH},
+};
 use uuid::Uuid;
 
 use crate::auth::jwt_secret;
@@ -51,7 +58,11 @@ pub async fn login(
         .as_secs() as usize
         + 60 * 60 * 24; //24 hours
 
-    let claims = Claims { sub: user.id, exp };
+    let claims = Claims {
+        sub: user.id,
+        exp,
+        ver: user.token_version,
+    };
     let token = encode(
         &Header::default(),
         &claims,
@@ -63,6 +74,7 @@ pub async fn login(
 }
 
 pub async fn signup(
+    ConnectInfo(remote): ConnectInfo<SocketAddr>,
     State(conn): State<DatabaseConnection>,
     Json(user_signup): Json<Signup>,
 ) -> Result<StatusCode, StatusCode> {
@@ -76,6 +88,25 @@ pub async fn signup(
         || user_signup.password.len() < 8
     {
         return Err(StatusCode::BAD_REQUEST);
+    }
+
+    let source_ip_key = format!("signup-ip:{}", remote.ip());
+    let email_key = format!("{:x}", Sha256::digest(email.as_bytes()));
+    if !crate::rate_limit::allow_key("global", "signup-global", 60, Duration::from_secs(60))
+        || !crate::rate_limit::allow_key(
+            &source_ip_key,
+            "signup-ip",
+            10,
+            Duration::from_secs(10 * 60),
+        )
+        || !crate::rate_limit::allow_key(
+            &email_key,
+            "signup-email",
+            3,
+            Duration::from_secs(60 * 60),
+        )
+    {
+        return Err(StatusCode::TOO_MANY_REQUESTS);
     }
 
     let existing_user = users::Entity::find()
@@ -350,8 +381,13 @@ pub async fn reset_password(
         .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?
         .to_string();
 
+    let token_version = user
+        .token_version
+        .checked_add(1)
+        .ok_or(StatusCode::INTERNAL_SERVER_ERROR)?;
     let mut user_update: users::ActiveModel = user.into();
     user_update.password_hash = Set(password_hash);
+    user_update.token_version = Set(token_version);
     user_update
         .update(&txn)
         .await

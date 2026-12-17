@@ -6,8 +6,9 @@ use axum::{
 use sea_orm::sea_query::Expr;
 use sea_orm::{
     ActiveModelTrait, ActiveValue::Set, ColumnTrait, Condition, DatabaseConnection, EntityTrait,
-    PaginatorTrait, QueryFilter, QueryOrder, QuerySelect, TransactionTrait,
+    QueryFilter, QueryOrder, QuerySelect, TransactionTrait,
 };
+use std::collections::HashMap;
 
 use crate::auth::AuthUser;
 use crate::entities::{conversations, messages, products, users};
@@ -48,16 +49,61 @@ fn my_marker(chat: &conversations::Model, user_id: i32) -> i32 {
     }
 }
 
-async fn unread_in(
+async fn unread_counts_in(
     conn: &DatabaseConnection,
-    chat: &conversations::Model,
+    chats: &[conversations::Model],
     user_id: i32,
-) -> Result<u64, StatusCode> {
+) -> Result<HashMap<i32, u64>, StatusCode> {
+    if chats.is_empty() {
+        return Ok(HashMap::new());
+    }
+
+    let unread_filter = chats.iter().fold(Condition::any(), |condition, chat| {
+        condition.add(
+            Condition::all()
+                .add(messages::Column::ConversationId.eq(chat.id))
+                .add(messages::Column::Id.gt(my_marker(chat, user_id)))
+                .add(messages::Column::SenderId.ne(user_id)),
+        )
+    });
+
+    let counts: Vec<(i32, i64)> = messages::Entity::find()
+        .select_only()
+        .column(messages::Column::ConversationId)
+        .column_as(messages::Column::Id.count(), "unread_count")
+        .filter(unread_filter)
+        .group_by(messages::Column::ConversationId)
+        .into_tuple()
+        .all(conn)
+        .await
+        .map_err(db_err)?;
+
+    counts
+        .into_iter()
+        .map(|(chat_id, count)| {
+            u64::try_from(count)
+                .map(|count| (chat_id, count))
+                .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)
+        })
+        .collect()
+}
+
+async fn latest_message_ids(
+    conn: &DatabaseConnection,
+    chat_ids: &[i32],
+) -> Result<Vec<(i32, i32)>, StatusCode> {
+    if chat_ids.is_empty() {
+        return Ok(Vec::new());
+    }
+
     messages::Entity::find()
-        .filter(messages::Column::ConversationId.eq(chat.id))
-        .filter(messages::Column::Id.gt(my_marker(chat, user_id)))
-        .filter(messages::Column::SenderId.ne(user_id))
-        .count(conn)
+        .select_only()
+        .column(messages::Column::ConversationId)
+        .column_as(messages::Column::Id.max(), "latest_id")
+        .filter(messages::Column::ConversationId.is_in(chat_ids.to_vec()))
+        .group_by(messages::Column::ConversationId)
+        .into_tuple()
+        .all(conn)
         .await
         .map_err(db_err)
 }
@@ -229,6 +275,10 @@ pub async fn list_chats(
         .await
         .map_err(db_err)?;
 
+    if chats.is_empty() {
+        return Ok(Json(Vec::new()));
+    }
+
     let other_of = |c: &conversations::Model| {
         if c.seller_id == user_id {
             c.buyer_id
@@ -237,58 +287,67 @@ pub async fn list_chats(
         }
     };
 
+    let chat_ids: Vec<i32> = chats.iter().map(|c| c.id).collect();
     let product_ids: Vec<i32> = chats.iter().map(|c| c.product_id).collect();
-    let user_ids: Vec<i32> = chats.iter().map(|c| other_of(c)).collect();
+    let user_ids: Vec<i32> = chats.iter().map(other_of).collect();
 
-    let prods = products::Entity::find()
+    let products: HashMap<i32, String> = products::Entity::find()
         .filter(products::Column::Id.is_in(product_ids))
         .all(&conn)
         .await
-        .map_err(db_err)?;
-    let people = users::Entity::find()
+        .map_err(db_err)?
+        .into_iter()
+        .map(|p| (p.id, p.name))
+        .collect();
+    let people: HashMap<i32, String> = users::Entity::find()
         .filter(users::Column::Id.is_in(user_ids))
         .all(&conn)
         .await
-        .map_err(db_err)?;
+        .map_err(db_err)?
+        .into_iter()
+        .map(|u| (u.id, u.username))
+        .collect();
 
-    let mut rows = Vec::new();
-    for c in chats {
-        // one small query per chat for the preview, fine at this scale
-        let last = messages::Entity::find()
-            .filter(messages::Column::ConversationId.eq(c.id))
-            .order_by_desc(messages::Column::Id)
-            .one(&conn)
+    let latest_ids = latest_message_ids(&conn, &chat_ids).await?;
+    let last_messages: HashMap<i32, messages::Model> = if latest_ids.is_empty() {
+        HashMap::new()
+    } else {
+        messages::Entity::find()
+            .filter(
+                messages::Column::Id
+                    .is_in(latest_ids.into_iter().map(|(_, id)| id).collect::<Vec<_>>()),
+            )
+            .all(&conn)
             .await
-            .map_err(db_err)?;
+            .map_err(db_err)?
+            .into_iter()
+            .map(|m| (m.conversation_id, m))
+            .collect()
+    };
+    let unread_by_chat = unread_counts_in(&conn, &chats, user_id).await?;
 
-        let at = last.as_ref().map(|m| m.created_at).unwrap_or(c.created_at);
-        let other = other_of(&c);
-        let unread = unread_in(&conn, &c, user_id).await?;
+    let mut rows = Vec::with_capacity(chats.len());
+    for chat in chats {
+        let last = last_messages.get(&chat.id);
+        let at = last.map(|m| m.created_at).unwrap_or(chat.created_at);
+        let other_id = other_of(&chat);
 
         rows.push((
             at,
             ChatSummary {
-                id: c.id,
-                product_id: c.product_id,
-                product_name: prods
-                    .iter()
-                    .find(|p| p.id == c.product_id)
-                    .map(|p| p.name.clone())
-                    .unwrap_or_default(),
-                other_name: people
-                    .iter()
-                    .find(|u| u.id == other)
-                    .map(|u| u.username.clone())
-                    .unwrap_or_default(),
-                last_message: last.map(|m| m.body),
+                id: chat.id,
+                product_id: chat.product_id,
+                product_name: products.get(&chat.product_id).cloned().unwrap_or_default(),
+                other_name: people.get(&other_id).cloned().unwrap_or_default(),
+                last_message: last.map(|m| m.body.clone()),
                 last_at: at.to_rfc3339(),
-                unread,
+                unread: unread_by_chat.get(&chat.id).copied().unwrap_or_default(),
             },
         ));
     }
 
     rows.sort_by(|a, b| b.0.cmp(&a.0)); // newest activity first
-    Ok(Json(rows.into_iter().map(|(_, s)| s).collect()))
+    Ok(Json(rows.into_iter().map(|(_, summary)| summary).collect()))
 }
 
 pub async fn unread_count(
@@ -305,11 +364,10 @@ pub async fn unread_count(
         .await
         .map_err(db_err)?;
 
-    let mut total = 0;
-    for c in &chats {
-        total += unread_in(&conn, c, user_id).await?;
-    }
-    Ok(Json(UnreadCount { unread: total }))
+    let unread_by_chat = unread_counts_in(&conn, &chats, user_id).await?;
+    Ok(Json(UnreadCount {
+        unread: unread_by_chat.values().copied().sum(),
+    }))
 }
 fn commas(n: i64) -> String {
     let s = n.to_string();

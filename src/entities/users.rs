@@ -15,6 +15,7 @@ pub struct Model {
     #[sea_orm(unique)]
     pub email: String,
     pub password_hash: String,
+    pub token_version: i32,
     pub role: String,
     pub payout_provider: Option<String>,
     pub payout_phone: Option<String>,

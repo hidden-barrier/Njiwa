@@ -49,6 +49,7 @@ JWT_SECRET=<secret>
 SITE_ORIGIN=http://127.0.0.1:8080
 SMTP_HOST=<smtp-host>
 SMTP_PORT=587
+SMTP_USE_STARTTLS=true
 SMTP_USERNAME=<smtp-username>
 SMTP_PASSWORD=<smtp-password>
 SMTP_FROM="Njiwa <no-reply@example.com>"
@@ -56,7 +57,8 @@ SMTP_FROM="Njiwa <no-reply@example.com>"
 
 `JWT_SECRET` is used by the authentication middleware. Use a strong, stable secret in deployed environments.
 `SITE_ORIGIN` is the browser origin allowed by CORS. Set it to the exact HTTPS site address in production.
-Signup verification and password recovery send one-time links through SMTP. Configure `SMTP_HOST`, `SMTP_FROM`, and (when required by the SMTP server) both `SMTP_USERNAME` and `SMTP_PASSWORD`. `SMTP_PORT` defaults to 587 and uses STARTTLS. Links are built from `SITE_ORIGIN`; use the public web app URL in production.
+Signup verification and password recovery send one-time links through SMTP. Configure `SMTP_HOST`, `SMTP_FROM`, and (when required by the SMTP server) both `SMTP_USERNAME` and `SMTP_PASSWORD`. `SMTP_PORT` defaults to 587 and `SMTP_USE_STARTTLS` defaults to `true`. For a local Mailpit instance using its default SMTP listener, use `SMTP_HOST=localhost`, `SMTP_PORT=1025`, `SMTP_USE_STARTTLS=false`, and a local sender such as `Njiwa <no-reply@njiwa.local>`; plaintext SMTP is accepted only in development builds and cannot use authentication. Keep STARTTLS enabled in production. Links are built from `SITE_ORIGIN`; use the public web app URL in production.
+Protected requests validate a JWT token version against the user record; password resets revoke existing tokens. Signup attempts are limited by peer IP, email, and a global cap. Behind a reverse proxy, configure source-IP limits at the proxy and only forward client IPs from a trusted proxy. The API sets `X-Content-Type-Options`, `X-Frame-Options`, `Referrer-Policy`, and `Permissions-Policy`; terminate TLS and configure HSTS at the production proxy.
 
 For a production web build, set the API address at compile time:
 
@@ -158,6 +160,10 @@ The API routes are declared in `src/routes.rs`.
 | `PUT` | `/chats/{id}/offers/{message_id}` | Accept or decline an offer |
 
 See [docs/api.md](docs/api.md) for request and response examples.
+
+## Android app
+
+The native Android client is in [`android/`](android/). It currently supports product browsing and search, account signup/login, cart checkout, and buyer order history. See [docs/android-app.md](docs/android-app.md) for Android Studio setup and API configuration. Chat, seller tools, and account recovery remain available in the web client.
 
 ## Offer Flow
 

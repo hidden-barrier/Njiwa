@@ -16,10 +16,13 @@ pub fn jwt_secret() -> &'static str {
 }
 
 pub struct AuthUser(pub i32);
-impl<S: Send + Sync> FromRequestParts<S> for AuthUser {
+impl FromRequestParts<DatabaseConnection> for AuthUser {
     type Rejection = StatusCode;
 
-    async fn from_request_parts(parts: &mut Parts, _state: &S) -> Result<Self, Self::Rejection> {
+    async fn from_request_parts(
+        parts: &mut Parts,
+        conn: &DatabaseConnection,
+    ) -> Result<Self, Self::Rejection> {
         let header = parts
             .headers
             .get(AUTHORIZATION)
@@ -36,6 +39,15 @@ impl<S: Send + Sync> FromRequestParts<S> for AuthUser {
             &Validation::default(),
         )
         .map_err(|_| StatusCode::UNAUTHORIZED)?;
+
+        let user = users::Entity::find_by_id(data.claims.sub)
+            .one(conn)
+            .await
+            .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?
+            .ok_or(StatusCode::UNAUTHORIZED)?;
+        if user.token_version != data.claims.ver {
+            return Err(StatusCode::UNAUTHORIZED);
+        }
 
         Ok(AuthUser(data.claims.sub))
     }

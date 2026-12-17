@@ -26,26 +26,36 @@ pub fn Home() -> impl IntoView {
     view! {
         <section class="hero">
             <div class="hero-inner">
-                <h1>"Find great deals from sellers near you"</h1>
-                <p>"Browse listings, add what you like to your cart, and arrange payment and delivery directly with the seller."</p>
-                <form class="search" on:submit=move |ev| {
+                <p class="hero-kicker">"NJIWA MARKETPLACE"</p>
+                <h1>"Good finds, from independent sellers."</h1>
+                <p>"Explore the latest listings, chat directly with sellers, and keep your orders in one place."</p>
+                <form class="search" role="search" on:submit=move |ev| {
                     ev.prevent_default();
                     load();
                 }>
                     <input
                         type="text"
-                        placeholder="Search for anything"
+                        aria-label="Search listings"
+                        placeholder="What are you looking for?"
                         prop:value=move || query.get()
                         on:input=move |ev| set_query.set(event_target_value(&ev))
                     />
                     <button type="submit">"Search"</button>
                 </form>
+                <div class="hero-highlights" aria-label="Marketplace features">
+                    <span>"Discover products"</span>
+                    <span>"Message sellers"</span>
+                    <span>"Track your orders"</span>
+                </div>
             </div>
         </section>
 
         <div class="section-head">
             <h2>"Latest listings"</h2>
-            <span class="muted">{move || format!("{} items", products.get().len())}</span>
+            <span class="muted">{move || {
+                let count = products.get().len();
+                format!("{count} {}", if count == 1 { "listing" } else { "listings" })
+            }}</span>
         </div>
 
         <main class="grid">
@@ -59,6 +69,7 @@ pub fn Home() -> impl IntoView {
                     let auth = expect_context::<Auth>();
                     let navigate = use_navigate();
                     let id = p.id;
+                    let add_label = format!("Add {} to cart", p.name);
                     let label = RwSignal::new("Add to cart".to_string());
                     let img = p.images.first().map(|i| format!("{API}{i}"));
                     let initial: String = p
@@ -101,7 +112,7 @@ pub fn Home() -> impl IntoView {
                                 </div>
                             </A>
                             <div class="actions">
-                                <button class="btn solid" on:click=on_add>
+                                <button class="btn solid" aria-label=add_label on:click=on_add>
                                     {move || label.get()}
                                 </button>
                             </div>

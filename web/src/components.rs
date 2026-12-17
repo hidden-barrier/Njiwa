@@ -89,7 +89,7 @@ pub fn Header() -> impl IntoView {
             <A href="/">
                 <span class="logo"><span class="logo-mark">"N"</span>"Njiwa"</span>
             </A>
-            <nav>
+            <nav aria-label="Main navigation">
                 <A href="/">"Shop"</A>
                 <Show
                     when=move || auth.token().is_some()

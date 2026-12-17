@@ -36,6 +36,8 @@ pub struct PasswordReset {
 pub struct Claims {
     pub sub: i32,
     pub exp: usize,
+    #[serde(default)]
+    pub ver: i32,
 }
 
 #[derive(Serialize)]
