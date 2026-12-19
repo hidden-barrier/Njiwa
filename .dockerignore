@@ -1,0 +1,13 @@
+.git
+.env
+.env.*
+**/.env
+**/.env.*
+**/target
+target
+web/dist
+web/target
+uploads
+android
+docs
+*.md

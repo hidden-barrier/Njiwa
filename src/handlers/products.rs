@@ -10,7 +10,7 @@ use sea_orm::{
 use uuid::Uuid;
 
 use crate::entities::{product_images, products, users};
-use crate::models::{CreateProduct, ProductCreated, ProductSearch, ProductView, ProductDetail};
+use crate::models::{CreateProduct, ProductCreated, ProductDetail, ProductSearch, ProductView};
 use crate::{auth::AuthUser, models::ImageUploaded};
 
 pub async fn create_product(
@@ -105,8 +105,8 @@ pub async fn search_products(
     if let Some(q) = params.q.as_deref().map(str::trim).filter(|q| !q.is_empty()) {
         query = query.filter(
             Condition::any()
-                .add(products::Column::Name.contains(q))
-                .add(products::Column::Description.contains(q)),
+                .add(products::Column::Name.ilike(format!("%{}%", q)))
+                .add(products::Column::Description.ilike(format!("%{}%", q))),
         );
     }
 

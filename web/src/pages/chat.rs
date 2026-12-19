@@ -5,8 +5,8 @@ use leptos_router::components::A;
 use leptos_router::hooks::{use_navigate, use_params_map};
 
 use crate::api::{
-    decide_offer_request, fetch_chat, fetch_unread, make_offer_request, send_message_request,
-    ApiError, ChatView, Message, OfferState,
+    ApiError, ChatView, Message, OfferState, decide_offer_request, fetch_chat, fetch_unread,
+    make_offer_request, send_message_request,
 };
 use crate::auth::{Auth, Unread};
 use crate::util::{clock, money, offer_label};
@@ -40,7 +40,12 @@ pub fn ChatPage() -> impl IntoView {
         }
     });
 
-    let chat_id = move || params.read_untracked().get("id").and_then(|s| s.parse::<i32>().ok());
+    let chat_id = move || {
+        params
+            .read_untracked()
+            .get("id")
+            .and_then(|s| s.parse::<i32>().ok())
+    };
 
     let refresh = move || {
         let Some(token) = auth.token_untracked() else {
@@ -138,7 +143,12 @@ pub fn ChatPage() -> impl IntoView {
 
     let on_offer = move |ev: leptos::ev::SubmitEvent| {
         ev.prevent_default();
-        let Ok(price) = offer_input.get_untracked().trim().replace(',', "").parse::<i64>() else {
+        let Ok(price) = offer_input
+            .get_untracked()
+            .trim()
+            .replace(',', "")
+            .parse::<i64>()
+        else {
             error.set(Some("Enter a valid price".to_string()));
             return;
         };

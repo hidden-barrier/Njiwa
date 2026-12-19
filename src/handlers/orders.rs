@@ -1,18 +1,23 @@
-use std::collections::HashMap;
 use axum::{
-    extract::{State, Path}, 
-    http::StatusCode, 
-    Json
+    Json,
+    extract::{Path, State},
+    http::StatusCode,
 };
 use sea_orm::{
-    ActiveModelTrait, ActiveValue::Set, ColumnTrait, DatabaseConnection, EntityTrait, QueryFilter, QueryOrder, TransactionTrait, 
-    sea_query::Expr,
+    ActiveModelTrait,
+    ActiveValue::Set,
+    ColumnTrait, DatabaseConnection, EntityTrait, PaginatorTrait, QueryFilter, QueryOrder,
+    QuerySelect, TransactionTrait,
+    sea_query::{Expr, LockType},
 };
+use std::collections::HashMap;
 
 use crate::auth::AuthUser;
 use crate::entities::{cart_items, conversations, order_items, orders, products, users};
-use crate::models::{CheckoutResponse, OrderDetail, OrderLine, Contact, SetStatus};
-use crate::handlers::cart::{deal_price, load_deals};
+use crate::handlers::cart::deal_price;
+use crate::models::{
+    CheckoutResponse, Contact, OrderDetail, OrderLine, PendingSalesCount, SetStatus,
+};
 
 pub async fn checkout(
     AuthUser(user_id): AuthUser,
@@ -26,6 +31,7 @@ pub async fn checkout(
     let rows = cart_items::Entity::find()
         .filter(cart_items::Column::UserId.eq(user_id))
         .find_also_related(products::Entity)
+        .lock(LockType::Update)
         .all(&txn)
         .await
         .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
@@ -44,13 +50,27 @@ pub async fn checkout(
 
     // negotiated prices this buyer has agreed with sellers
     let product_ids: Vec<i32> = lines.iter().map(|(_, p)| p.id).collect();
-    let deals = load_deals(&txn, user_id, product_ids.clone()).await?;
+    let deal_rows = conversations::Entity::find()
+        .filter(conversations::Column::BuyerId.eq(user_id))
+        .filter(conversations::Column::ProductId.is_in(product_ids.clone()))
+        .filter(conversations::Column::AgreedPrice.is_not_null())
+        .lock(LockType::Update)
+        .all(&txn)
+        .await
+        .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
+    let deals: HashMap<i32, i64> = deal_rows
+        .iter()
+        .filter_map(|c| c.agreed_price.map(|price| (c.product_id, price)))
+        .collect();
     let unit = |p: &products::Model| deal_price(p.price, deals.get(&p.id).copied());
 
     // one order per seller
     let mut by_seller: HashMap<i32, Vec<(cart_items::Model, products::Model)>> = HashMap::new();
-    for line in lines {
-        by_seller.entry(line.1.seller_id).or_default().push(line);
+    for line in &lines {
+        by_seller
+            .entry(line.1.seller_id)
+            .or_default()
+            .push((line.0.clone(), line.1.clone()));
     }
 
     let mut order_ids = Vec::new();
@@ -92,15 +112,24 @@ pub async fn checkout(
     }
     order_ids.sort();
 
-    // each agreed price is used once
-    conversations::Entity::update_many()
-        .col_expr(conversations::Column::AgreedPrice, Expr::value(None::<i64>))
-        .filter(conversations::Column::BuyerId.eq(user_id))
-        .filter(conversations::Column::ProductId.is_in(product_ids))
-        .filter(conversations::Column::AgreedPrice.is_not_null())
-        .exec(&txn)
-        .await
-        .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
+    // Consume only deals at the exact price used to create this checkout.
+    for deal in deal_rows {
+        if let Some(agreed_price) = deal.agreed_price {
+            let product = lines
+                .iter()
+                .find(|(_, p)| p.id == deal.product_id)
+                .map(|(_, p)| p);
+            if product.is_some_and(|p| deal_price(p.price, Some(agreed_price)) == agreed_price) {
+                conversations::Entity::update_many()
+                    .col_expr(conversations::Column::AgreedPrice, Expr::value(None::<i64>))
+                    .filter(conversations::Column::Id.eq(deal.id))
+                    .filter(conversations::Column::AgreedPrice.eq(agreed_price))
+                    .exec(&txn)
+                    .await
+                    .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
+            }
+        }
+    }
 
     cart_items::Entity::delete_many()
         .filter(cart_items::Column::UserId.eq(user_id))
@@ -149,7 +178,10 @@ async fn build_details(
                     name: format!("{} {}", u.firstname, u.lastname),
                     phone: u.phone.clone(),
                 })
-                .unwrap_or(Contact { name: "Unknown".to_string(), phone: String::new() });
+                .unwrap_or(Contact {
+                    name: "Unknown".to_string(),
+                    phone: String::new(),
+                });
 
             let lines = items
                 .iter()
@@ -203,6 +235,20 @@ pub async fn seller_orders(
         .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
 
     Ok(Json(build_details(&conn, found, false).await?))
+}
+
+pub async fn pending_sales_count(
+    AuthUser(user_id): AuthUser,
+    State(conn): State<DatabaseConnection>,
+) -> Result<Json<PendingSalesCount>, StatusCode> {
+    let count = orders::Entity::find()
+        .filter(orders::Column::SellerId.eq(user_id))
+        .filter(orders::Column::Status.eq("pending"))
+        .count(&conn)
+        .await
+        .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
+
+    Ok(Json(PendingSalesCount { count }))
 }
 
 async fn close_order(
