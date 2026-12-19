@@ -55,17 +55,7 @@ class ApiClient(private val baseUrl: String) {
         val encoded = URLEncoder.encode(query, Charsets.UTF_8.name())
         decodeResponse {
             val response = request("GET", "/products?q=$encoded")
-            val array = JSONArray(response)
-            (0 until array.length()).map { index ->
-                val item = array.getJSONObject(index)
-                Product(
-                    id = item.getInt("id"),
-                    name = item.getString("name"),
-                    description = item.optString("description").takeIf(String::isNotBlank),
-                    price = item.getLong("price"),
-                    images = item.optJSONArray("images").toStringList(),
-                )
-            }
+            parseProducts(JSONArray(response))
         }
     }
 
@@ -147,31 +137,46 @@ class ApiClient(private val baseUrl: String) {
 
     suspend fun orders(token: String): List<MarketplaceOrder> = withContext(Dispatchers.IO) {
         decodeResponse {
-            val array = JSONArray(request("GET", "/orders", token))
-            (0 until array.length()).map { index ->
-                val order = array.getJSONObject(index)
-                val contact = order.getJSONObject("contact")
-                val items = order.getJSONArray("items").let { itemArray ->
-                    (0 until itemArray.length()).map { itemIndex ->
-                        val item = itemArray.getJSONObject(itemIndex)
-                        OrderItem(
-                            name = item.getString("name"),
-                            quantity = item.getInt("quantity"),
-                            lineTotal = item.getLong("line_total"),
-                        )
-                    }
-                }
-                MarketplaceOrder(
-                    id = order.getInt("id"),
-                    total = order.getLong("total"),
-                    status = order.getString("status"),
-                    createdAt = order.getString("created_at"),
-                    contactName = contact.getString("name"),
-                    contactPhone = contact.getString("phone"),
-                    items = items,
-                )
-            }
+            parseOrders(JSONArray(request("GET", "/orders", token)))
         }
+    }
+
+    suspend fun myProducts(token: String): List<Product> = withContext(Dispatchers.IO) {
+        decodeResponse { parseProducts(JSONArray(request("GET", "/seller/products", token))) }
+    }
+
+    suspend fun sellerOrders(token: String): List<MarketplaceOrder> = withContext(Dispatchers.IO) {
+        decodeResponse { parseOrders(JSONArray(request("GET", "/seller/orders", token))) }
+    }
+
+    suspend fun createProduct(
+        token: String,
+        name: String,
+        description: String,
+        price: Long,
+    ): Int = withContext(Dispatchers.IO) {
+        val body = JSONObject()
+            .put("name", name)
+            .put("description", description.takeIf(String::isNotBlank))
+            .put("price", price)
+        decodeResponse {
+            JSONObject(request("POST", "/products", token, body, setOf(201))).getInt("id")
+        }
+    }
+
+    suspend fun setOrderStatus(token: String, orderId: Int, status: String) =
+        withContext(Dispatchers.IO) {
+            request(
+                "PUT",
+                "/seller/orders/$orderId",
+                token,
+                JSONObject().put("status", status),
+                setOf(200),
+            )
+        }
+
+    suspend fun cancelOrder(token: String, orderId: Int) = withContext(Dispatchers.IO) {
+        request("POST", "/orders/$orderId/cancel", token, expectedStatuses = setOf(200))
     }
 
     private fun request(
@@ -233,6 +238,43 @@ class ApiClient(private val baseUrl: String) {
         if (it.startsWith("http://") || it.startsWith("https://")) it else baseUrl.trimEnd('/') + it
     }
 }
+
+private fun parseProducts(array: JSONArray): List<Product> =
+    (0 until array.length()).map { index ->
+        val item = array.getJSONObject(index)
+        Product(
+            id = item.getInt("id"),
+            name = item.getString("name"),
+            description = item.optString("description").takeIf(String::isNotBlank),
+            price = item.getLong("price"),
+            images = item.optJSONArray("images").toStringList(),
+        )
+    }
+
+private fun parseOrders(array: JSONArray): List<MarketplaceOrder> =
+    (0 until array.length()).map { index ->
+        val order = array.getJSONObject(index)
+        val contact = order.getJSONObject("contact")
+        val items = order.getJSONArray("items").let { itemArray ->
+            (0 until itemArray.length()).map { itemIndex ->
+                val item = itemArray.getJSONObject(itemIndex)
+                OrderItem(
+                    name = item.getString("name"),
+                    quantity = item.getInt("quantity"),
+                    lineTotal = item.getLong("line_total"),
+                )
+            }
+        }
+        MarketplaceOrder(
+            id = order.getInt("id"),
+            total = order.getLong("total"),
+            status = order.getString("status"),
+            createdAt = order.getString("created_at"),
+            contactName = contact.getString("name"),
+            contactPhone = contact.getString("phone"),
+            items = items,
+        )
+    }
 
 private inline fun <T> decodeResponse(block: () -> T): T {
     try {

@@ -17,7 +17,9 @@ pub fn ListingsPage() -> impl IntoView {
 
     let products = RwSignal::new(Vec::<Product>::new());
     let loaded = RwSignal::new(false);
+    let busy = RwSignal::new(false);
     let message = RwSignal::new(None::<String>);
+    let success = RwSignal::new(None::<String>);
     let needs_login = RwSignal::new(false);
 
     // which product is being edited, plus the edit form's fields
@@ -45,7 +47,10 @@ pub fn ListingsPage() -> impl IntoView {
                     loaded.set(true);
                 }
                 Err(ApiError::Unauthorized) => needs_login.set(true),
-                Err(ApiError::Failed(m)) => message.set(Some(m)),
+                Err(ApiError::Failed(m)) => {
+                    message.set(Some(m));
+                    loaded.set(true);
+                }
             }
         });
     };
@@ -62,6 +67,9 @@ pub fn ListingsPage() -> impl IntoView {
     };
 
     let save = move |id: i32| {
+        if busy.get_untracked() {
+            return;
+        }
         let Some(token) = auth.token_untracked() else {
             needs_login.set(true);
             return;
@@ -83,16 +91,22 @@ pub fn ListingsPage() -> impl IntoView {
             ));
             return;
         }
+        busy.set(true);
         spawn_local(async move {
             match update_product_request(&token, id, name, desc, price).await {
                 Ok(()) => {
                     editing.set(None);
                     message.set(None);
+                    success.set(Some("Your listing has been updated.".to_string()));
                     reload();
                 }
                 Err(ApiError::Unauthorized) => needs_login.set(true),
-                Err(ApiError::Failed(m)) => message.set(Some(m)),
+                Err(ApiError::Failed(m)) => {
+                    message.set(Some(m));
+                    success.set(None);
+                }
             }
+            busy.set(false);
         });
     };
 
@@ -103,32 +117,53 @@ pub fn ListingsPage() -> impl IntoView {
         if !confirmed {
             return;
         }
+        if busy.get_untracked() {
+            return;
+        }
         let Some(token) = auth.token_untracked() else {
             needs_login.set(true);
             return;
         };
+        busy.set(true);
         spawn_local(async move {
             match delete_product_request(&token, id).await {
                 Ok(()) => {
                     message.set(None);
+                    success.set(Some("Your listing has been removed.".to_string()));
                     reload();
                 }
                 Err(ApiError::Unauthorized) => needs_login.set(true),
-                Err(ApiError::Failed(m)) => message.set(Some(m)),
+                Err(ApiError::Failed(m)) => {
+                    message.set(Some(m));
+                    success.set(None);
+                }
             }
+            busy.set(false);
         });
     };
 
     view! {
         <section class="page">
-            <h2>"My listings"</h2>
+            <header class="page-heading seller-heading">
+                <p class="hero-kicker">"YOUR SELLER STUDIO"</p>
+                <h2>"My listings"</h2>
+                <p class="muted">"Keep your shop current with clear details and prices buyers can trust."</p>
+            </header>
 
-            {move || message.get().map(|m| view! { <p class="error">{m}</p> })}
+            <div class="seller-toolbar">
+                <span class="muted">{move || format!("{} listing{}", products.get().len(), if products.get().len() == 1 { "" } else { "s" })}</span>
+                <A href="/sell" attr:class="btn solid">"+ Create a listing"</A>
+            </div>
+            {move || message.get().map(|m| view! { <p class="error" role="alert">{m}</p> })}
+            {move || success.get().map(|m| view! { <p class="notice" role="status">{m}</p> })}
+            {move || (!loaded.get()).then(|| view! { <div class="loading-panel" role="status">"Loading your listings…"</div> })}
             {move || (loaded.get() && products.get().is_empty()).then(|| view! {
-                <p class="empty">
-                    "You haven't listed anything yet. "
-                    <A href="/sell">"List a product"</A>
-                </p>
+                <div class="empty-panel">
+                    <span class="auth-icon" aria-hidden="true">"♡"</span>
+                    <strong>"Your shop is ready for its first listing"</strong>
+                    <p>"Add a clear title, honest details, and a fair price to help the right buyer find it."</p>
+                    <A href="/sell" attr:class="btn solid">"Create your first listing"</A>
+                </div>
             })}
 
             <For
@@ -152,12 +187,14 @@ pub fn ListingsPage() -> impl IntoView {
                                             <input
                                                 type="text"
                                                 placeholder="Name"
+                                                prop:disabled=move || busy.get()
                                                 prop:value=move || edit_name.get()
                                                 on:input=move |ev| edit_name.set(event_target_value(&ev))
                                             />
                                             <input
                                                 type="text"
                                                 placeholder="Description"
+                                                prop:disabled=move || busy.get()
                                                 prop:value=move || edit_desc.get()
                                                 on:input=move |ev| edit_desc.set(event_target_value(&ev))
                                             />
@@ -165,12 +202,15 @@ pub fn ListingsPage() -> impl IntoView {
                                                 type="number"
                                                 min="0"
                                                 placeholder="Price (MWK)"
+                                                prop:disabled=move || busy.get()
                                                 prop:value=move || edit_price.get()
                                                 on:input=move |ev| edit_price.set(event_target_value(&ev))
                                             />
                                             <div class="actions">
-                                                <button class="btn solid" on:click=move |_| save(id)>"Save"</button>
-                                                <button class="btn" on:click=move |_| editing.set(None)>"Cancel"</button>
+                                                <button class="btn solid" disabled=move || busy.get() on:click=move |_| save(id)>
+                                                    {move || if busy.get() { "Saving…" } else { "Save changes" }}
+                                                </button>
+                                                <button class="btn" disabled=move || busy.get() on:click=move |_| editing.set(None)>"Cancel"</button>
                                             </div>
                                         </div>
                                     }
@@ -183,8 +223,8 @@ pub fn ListingsPage() -> impl IntoView {
                                             <strong>"MWK " {money(price)}</strong>
                                         </div>
                                         <div class="actions">
-                                            <button class="btn" on:click=move |_| begin_edit(id)>"Edit"</button>
-                                            <button class="btn" on:click=move |_| delete(id)>"Delete"</button>
+                                            <button class="btn" disabled=move || busy.get() on:click=move |_| begin_edit(id)>"Edit details"</button>
+                                            <button class="btn" disabled=move || busy.get() on:click=move |_| delete(id)>"Remove"</button>
                                         </div>
                                     }
                                     .into_any()

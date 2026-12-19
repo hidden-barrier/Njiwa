@@ -1,5 +1,6 @@
 use leptos::prelude::*;
 use leptos::task::spawn_local;
+use leptos_router::components::A;
 use leptos_router::hooks::use_navigate;
 use wasm_bindgen::JsCast;
 use web_sys::{File, HtmlInputElement};
@@ -34,7 +35,7 @@ pub fn SellPage() -> impl IntoView {
     Effect::new(move |_| {
         if needs_login.get() {
             auth.clear();
-            navigate("/login", Default::default());
+            navigate("/login?next=%2Fsell", Default::default());
         }
     });
 
@@ -162,50 +163,105 @@ pub fn SellPage() -> impl IntoView {
     };
 
     view! {
-        <section class="page">
-            <h2>"Sell a product"</h2>
-            {move || message.get().map(|m| view! { <p class="error">{m}</p> })}
-            {move || success.get().map(|s| view! { <p class="notice">{s}</p> })}
+        <section class="page seller-page">
+            <header class="page-heading seller-heading">
+                <p class="hero-kicker">"YOUR SHOP STARTS HERE"</p>
+                <h2>"Bring your good things to Luxeora"</h2>
+                <p class="muted">"A thoughtful listing helps the right person find what they’re looking for. You can update or remove it any time."</p>
+            </header>
+            <div class="seller-steps" aria-label="Listing steps">
+                <span class="seller-step active"><b>"1"</b>" Add the details"</span>
+                <span class="seller-step"><b>"2"</b>" Publish your listing"</span>
+                <span class="seller-step"><b>"3"</b>" Connect with buyers"</span>
+            </div>
+            {move || message.get().map(|m| view! { <p class="error" role="alert">{m}</p> })}
+            {move || success.get().map(|s| view! {
+                <section class="checkout-success" role="status">
+                    <span class="auth-icon" aria-hidden="true">"✓"</span>
+                    <div>
+                        <strong>"Your listing is live"</strong>
+                        <p>{s}</p>
+                        <A href="/listings">"Manage your listings →"</A>
+                    </div>
+                </section>
+            })}
 
-            <form class="auth" on:submit=on_submit>
-                <label>
-                    "Name"
-                    <input
-                        type="text"
-                        prop:value=move || name.get()
-                        on:input=move |ev| name.set(event_target_value(&ev))
-                    />
-                </label>
-                <label>
-                    "Description"
-                    <input
-                        type="text"
-                        prop:value=move || description.get()
-                        on:input=move |ev| description.set(event_target_value(&ev))
-                    />
-                </label>
-                <label>
-                    "Price (MWK)"
-                    <input
-                        type="number"
-                        min="0"
-                        prop:value=move || price_input.get()
-                        on:input=move |ev| price_input.set(event_target_value(&ev))
-                    />
-                </label>
-                <label>
-                    "Image (JPEG, PNG, or WebP, max 5 MB)"
-                    <input
-                        node_ref=file_input
-                        type="file"
-                        accept="image/jpeg,image/png,image/webp"
-                        on:change=on_file
-                    />
-                </label>
-                <button class="btn solid" type="submit" disabled=move || submitting.get()>
-                    {move || if submitting.get() { "Saving..." } else { "Publish product" }}
-                </button>
-            </form>
+            <div class="sell-layout">
+                <form class="sell-form" on:submit=on_submit>
+                    <div class="sell-form-heading">
+                        <h3>"Tell us about your item"</h3>
+                        <p class="muted">"Clear, honest details help buyers shop with confidence."</p>
+                    </div>
+                    <fieldset class="sell-fields" prop:disabled=move || submitting.get()>
+                        <label>
+                            "Listing title"
+                            <input
+                                type="text"
+                                maxlength="120"
+                                placeholder="e.g. Handwoven market basket"
+                                prop:value=move || name.get()
+                                on:input=move |ev| name.set(event_target_value(&ev))
+                                required
+                            />
+                            <small>"Keep it specific and easy to understand."</small>
+                        </label>
+                        <label>
+                            "Description"
+                            <textarea
+                                rows="4"
+                                maxlength="2000"
+                                placeholder="Share the condition, materials, size, or details a buyer would want to know."
+                                prop:value=move || description.get()
+                                on:input=move |ev| description.set(event_target_value(&ev))
+                            ></textarea>
+                        </label>
+                        <label>
+                            "Your price"
+                            <div class="price-input">
+                                <span>"MWK"</span>
+                                <input
+                                    type="number"
+                                    min="0"
+                                    step="1"
+                                    inputmode="numeric"
+                                    placeholder="0"
+                                    prop:value=move || price_input.get()
+                                    on:input=move |ev| price_input.set(event_target_value(&ev))
+                                    required
+                                />
+                            </div>
+                            <small>"Buyers can message you if they’d like to discuss the price."</small>
+                        </label>
+                        <label class="upload-field">
+                            "Add a photo " <span class="muted">"(optional, up to 5 MB)"</span>
+                            <input
+                                node_ref=file_input
+                                type="file"
+                                accept="image/jpeg,image/png,image/webp"
+                                on:change=on_file
+                            />
+                            <small>"Use a clear JPEG, PNG, or WebP photo. You can add or change photos from My listings."</small>
+                        </label>
+                        {move || selected_image.get().map(|image| view! {
+                            <p class="selected-file">"Photo ready: " {image.name}</p>
+                        })}
+                        <button class="btn solid" type="submit" disabled=move || submitting.get()>
+                            {move || if submitting.get() { "Publishing your listing…" } else { "Publish listing" }}
+                        </button>
+                    </fieldset>
+                </form>
+                <aside class="seller-note">
+                    <span class="auth-icon" aria-hidden="true">"♡"</span>
+                    <h3>"A good first impression"</h3>
+                    <p>"Use a clear title, describe the item honestly, and set a price you’re comfortable discussing."</p>
+                    <ul>
+                        <li>"Your listing appears in the marketplace after publishing."</li>
+                        <li>"Buyers can message you before ordering."</li>
+                        <li>"Orders and buyer contact details appear in Sales."</li>
+                    </ul>
+                    <p class="muted small">"Luxeora doesn’t take payment in-app yet. Arrange payment and delivery directly with the buyer."</p>
+                </aside>
+            </div>
         </section>
     }
 }

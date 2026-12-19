@@ -66,6 +66,7 @@ pub async fn signup_request(body: SignupBody) -> Result<(), String> {
         400 => Err(
             "Check the signup details and use a password with at least 8 characters".to_string(),
         ),
+        429 => Err("Too many signup attempts. Please wait before trying again.".to_string()),
         503 => Err("We couldn't send the verification email. Please try again later.".to_string()),
         _ => Err("Something went wrong".to_string()),
     }
@@ -136,12 +137,20 @@ pub async fn reset_password(token: &str, password: &str) -> Result<(), String> {
     }
 }
 
-pub async fn fetch_products(q: String) -> Vec<Product> {
+pub async fn fetch_products(q: String) -> Result<Vec<Product>, String> {
     let url = format!("{API}/products");
-    match Request::get(&url).query([("q", q.as_str())]).send().await {
-        Ok(res) => res.json::<Vec<Product>>().await.unwrap_or_default(),
-        Err(_) => Vec::new(),
+    let response = Request::get(&url)
+        .query([("q", q.as_str())])
+        .send()
+        .await
+        .map_err(|_| "We couldn’t reach the marketplace. Check your connection and try again.".to_string())?;
+    if !response.ok() {
+        return Err("Listings are temporarily unavailable. Please try again.".to_string());
     }
+    response
+        .json::<Vec<Product>>()
+        .await
+        .map_err(|_| "The marketplace returned an unexpected response.".to_string())
 }
 
 #[derive(Serialize)]

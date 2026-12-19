@@ -14,7 +14,6 @@ pub fn App() -> impl IntoView {
     provide_context(Auth::load());
     provide_context(Unread(RwSignal::new(0)));
     provide_context(PendingSales(RwSignal::new(0)));
-    provide_context(Auth::load());
 
     view! {
         <Router>

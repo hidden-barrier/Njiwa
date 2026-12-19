@@ -3,7 +3,7 @@ use axum::{
     body::Body,
     extract::DefaultBodyLimit,
     http::{
-        HeaderValue, Method, Request,
+        HeaderValue, Method, Request, StatusCode,
         header::{AUTHORIZATION, CONTENT_TYPE},
     },
     middleware::{self, Next},
@@ -45,6 +45,10 @@ async fn security_headers(request: Request<Body>, next: Next) -> Response {
     response
 }
 
+async fn health() -> StatusCode {
+    StatusCode::NO_CONTENT
+}
+
 pub fn app(conn: DatabaseConnection) -> Router {
     let site_origin =
         std::env::var("SITE_ORIGIN").unwrap_or_else(|_| "http://127.0.0.1:8080".to_string());
@@ -55,6 +59,7 @@ pub fn app(conn: DatabaseConnection) -> Router {
         .allow_methods([Method::GET, Method::POST, Method::PUT, Method::DELETE])
         .allow_headers([AUTHORIZATION, CONTENT_TYPE]);
     Router::new()
+        .route("/healthz", get(health))
         .route("/login", post(login))
         .route("/signup", post(signup))
         .route("/signup/verify", post(verify_signup))

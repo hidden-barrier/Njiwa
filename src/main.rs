@@ -13,12 +13,23 @@ mod state;
 #[tokio::main]
 async fn main() {
     dotenvy::dotenv().ok();
+    email::validate_production_config().expect("invalid production email configuration");
     auth::jwt_secret();
     let conn = state::conn().await;
     let app = routes::app(conn);
-    let listener = tokio::net::TcpListener::bind("127.0.0.1:2000")
+    let bind_addr = std::env::var("BIND_ADDR").unwrap_or_else(|_| {
+        let port = std::env::var("PORT").unwrap_or_else(|_| "2000".to_string());
+        let default_host = if std::env::var_os("PORT").is_some() {
+            "0.0.0.0"
+        } else {
+            "127.0.0.1"
+        };
+        let host = std::env::var("HOST").unwrap_or_else(|_| default_host.to_string());
+        format!("{host}:{port}")
+    });
+    let listener = tokio::net::TcpListener::bind(&bind_addr)
         .await
-        .unwrap();
+        .unwrap_or_else(|e| panic!("failed to bind API listener to {bind_addr}: {e}"));
 
     axum::serve(
         listener,

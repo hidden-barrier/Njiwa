@@ -13,7 +13,9 @@ pub fn OrdersPage() -> impl IntoView {
 
     let orders = RwSignal::new(Vec::<Order>::new());
     let loaded = RwSignal::new(false);
+    let cancelling = RwSignal::new(false);
     let message = RwSignal::new(None::<String>);
+    let success = RwSignal::new(None::<String>);
     let needs_login = RwSignal::new(false);
 
     Effect::new(move |_| {
@@ -36,13 +38,19 @@ pub fn OrdersPage() -> impl IntoView {
                     message.set(None);
                 }
                 Err(ApiError::Unauthorized) => needs_login.set(true),
-                Err(ApiError::Failed(m)) => message.set(Some(m)),
+                Err(ApiError::Failed(m)) => {
+                    message.set(Some(m));
+                    loaded.set(true);
+                }
             }
         });
     };
     reload();
 
     let cancel = move |order_id: i32| {
+        if cancelling.get_untracked() {
+            return;
+        }
         let Some(token) = auth.token_untracked() else {
             needs_login.set(true);
             return;
@@ -57,22 +65,43 @@ pub fn OrdersPage() -> impl IntoView {
         if !confirmed {
             return;
         }
+        cancelling.set(true);
         spawn_local(async move {
             match cancel_order_request(&token, order_id).await {
-                Ok(()) => reload(),
+                Ok(()) => {
+                    success.set(Some(format!("Order #{order_id} was cancelled.")));
+                    reload();
+                }
                 Err(ApiError::Unauthorized) => needs_login.set(true),
-                Err(ApiError::Failed(m)) => message.set(Some(m)),
+                Err(ApiError::Failed(m)) => {
+                    message.set(Some(m));
+                    success.set(None);
+                }
             }
+            cancelling.set(false);
         });
     };
 
     view! {
         <section class="page">
-            <h2>"My orders"</h2>
+            <header class="page-heading">
+                <p class="hero-kicker">"YOUR SHOPPING JOURNEY"</p>
+                <h2>"My orders"</h2>
+                <p class="muted">"Follow each order and contact the seller directly to arrange payment and delivery."</p>
+            </header>
 
-            {move || message.get().map(|m| view! { <p class="error">{m}</p> })}
+            {move || message.get().map(|m| view! { <p class="error" role="alert">{m}</p> })}
+            {move || success.get().map(|m| view! { <p class="notice" role="status">{m}</p> })}
+            {move || (!loaded.get()).then(|| view! { <div class="loading-panel" role="status">"Loading your orders…"</div> })}
             {move || (loaded.get() && orders.get().is_empty())
-                .then(|| view! { <p class="empty">"No orders yet."</p> })}
+                .then(|| view! {
+                    <div class="empty-panel">
+                        <span class="auth-icon" aria-hidden="true">"♡"</span>
+                        <strong>"Your orders will feel right at home here"</strong>
+                        <p>"When you find something you love, your order and seller contact details will appear here."</p>
+                        <a class="btn solid" href="/">"Explore the marketplace"</a>
+                    </div>
+                })}
 
             <For
                 each=move || orders.get()
@@ -109,8 +138,8 @@ pub fn OrdersPage() -> impl IntoView {
                             </p>
                             <p class="muted">"Arrange payment and delivery directly with the seller."</p>
                             {pending.then(|| view! {
-                                <button class="btn" on:click=move |_| cancel(id)>
-                                    "Cancel order"
+                                <button class="btn" disabled=move || cancelling.get() on:click=move |_| cancel(id)>
+                                    {move || if cancelling.get() { "Cancelling…" } else { "Cancel order" }}
                                 </button>
                             })}
                         </article>

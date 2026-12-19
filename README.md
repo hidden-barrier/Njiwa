@@ -1,6 +1,6 @@
-# Njiwa Marketplace
+# Luxeora Marketplace
 
-Njiwa is a Rust marketplace application with a browser client and a PostgreSQL-backed API.
+Luxeora is a Rust marketplace application with a browser client and a PostgreSQL-backed API.
 
 Buyers can browse listings, maintain a cart, negotiate a price through chat, and create orders. Sellers can publish products, respond to offers, and manage incoming orders.
 
@@ -24,7 +24,7 @@ Buyers can browse listings, maintain a cart, negotiate a price through chat, and
 - `migration/` - Standalone SeaORM migration CLI
 - `uploads/` - Uploaded product images
 
-The API listens on `127.0.0.1:2000`. The web client expects the API at `http://127.0.0.1:2000`.
+The API listens on `127.0.0.1:2000` by default. Set `BIND_ADDR=0.0.0.0:2000` or provide `PORT` (and optionally `HOST`) when running behind a container or network proxy; `PORT` defaults the host to `0.0.0.0`. The web client expects the API at `http://127.0.0.1:2000` by default.
 
 All data-changing and buyer/seller-specific API routes require:
 
@@ -47,24 +47,28 @@ Set the PostgreSQL connection string in the environment or a root `.env` file:
 DATABASE_URL=postgres://<user>:<password>@<host>:5432/<database>
 JWT_SECRET=<secret>
 SITE_ORIGIN=http://127.0.0.1:8080
-SMTP_HOST=<smtp-host>
+SMTP_HOST=smtp-relay.brevo.com
 SMTP_PORT=587
 SMTP_USE_STARTTLS=true
-SMTP_USERNAME=<smtp-username>
-SMTP_PASSWORD=<smtp-password>
-SMTP_FROM="Njiwa <no-reply@example.com>"
+SMTP_USERNAME=<brevo-smtp-login>
+SMTP_PASSWORD=<brevo-smtp-key>
+SMTP_FROM="Luxeora <no-reply@example.com>"
 ```
 
 `JWT_SECRET` is used by the authentication middleware. Use a strong, stable secret in deployed environments.
 `SITE_ORIGIN` is the browser origin allowed by CORS. Set it to the exact HTTPS site address in production.
-Signup verification and password recovery send one-time links through SMTP. Configure `SMTP_HOST`, `SMTP_FROM`, and (when required by the SMTP server) both `SMTP_USERNAME` and `SMTP_PASSWORD`. `SMTP_PORT` defaults to 587 and `SMTP_USE_STARTTLS` defaults to `true`. For a local Mailpit instance using its default SMTP listener, use `SMTP_HOST=localhost`, `SMTP_PORT=1025`, `SMTP_USE_STARTTLS=false`, and a local sender such as `Njiwa <no-reply@njiwa.local>`; plaintext SMTP is accepted only in development builds and cannot use authentication. Keep STARTTLS enabled in production. Links are built from `SITE_ORIGIN`; use the public web app URL in production.
-Protected requests validate a JWT token version against the user record; password resets revoke existing tokens. Signup attempts are limited by peer IP, email, and a global cap. Behind a reverse proxy, configure source-IP limits at the proxy and only forward client IPs from a trusted proxy. The API sets `X-Content-Type-Options`, `X-Frame-Options`, `Referrer-Policy`, and `Permissions-Policy`; terminate TLS and configure HSTS at the production proxy.
+Signup verification and password recovery send one-time links through SMTP. The example uses Brevo's SMTP relay; production startup requires an HTTPS `SITE_ORIGIN`, configured SMTP sender, SMTP login and SMTP key, and STARTTLS. For local Mailpit, use `SMTP_HOST=localhost`, `SMTP_PORT=1025`, `SMTP_USE_STARTTLS=false`, and a local sender such as `Luxeora <no-reply@luxeora.local>`; plaintext SMTP is accepted only in development builds and cannot use authentication. See [Brevo production email setup](docs/brevo-email.md) for account, DNS, and deployment configuration.
+Protected requests validate a JWT token version against the user record; password resets revoke existing tokens. Signup attempts are limited by peer IP, email, and a global cap. Behind a reverse proxy, configure source-IP limits at the proxy; the API sees the proxy as its peer and does not trust forwarded client-IP headers. The API sets `X-Content-Type-Options`, `X-Frame-Options`, `Referrer-Policy`, and `Permissions-Policy`; terminate TLS and configure HSTS at the production proxy.
 
 For a production web build, set the API address at compile time:
 
 ```bash
 NJIWA_API_URL=https://api.example.com trunk build --release
 ```
+
+## Hosting
+
+The repository includes Docker Compose deployment files for PostgreSQL, the API, database migrations, and the static web client. See [docs/hosting.md](docs/hosting.md) for production environment setup, HTTPS reverse-proxy requirements, persistent storage, backups, and deployment commands. The web client's API URL is compiled into the web image; set `NJIWA_API_URL` before building it.
 
 ## Database Setup
 
@@ -163,7 +167,11 @@ See [docs/api.md](docs/api.md) for request and response examples.
 
 ## Android app
 
-The native Android client is in [`android/`](android/). It currently supports product browsing and search, account signup/login, cart checkout, and buyer order history. See [docs/android-app.md](docs/android-app.md) for Android Studio setup and API configuration. Chat, seller tools, and account recovery remain available in the web client.
+The native Android client is in [`android/`](android/). It supports product browsing and search, email-verified signup/login, cart checkout, buyer order history and cancellation, seller product listings, and sales management. See [docs/android-app.md](docs/android-app.md) for Android Studio setup and API configuration. Chat, product photo uploads, and account recovery remain available in the web client.
+
+## iOS app
+
+The native SwiftUI client is in [`ios/`](ios/). It supports product browsing and search, email-verified signup/login, cart checkout, buyer order history and cancellation, seller listings, and sales management. See [docs/ios-app.md](docs/ios-app.md) for Xcode setup and API configuration.
 
 ## Offer Flow
 

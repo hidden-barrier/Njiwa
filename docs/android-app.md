@@ -1,13 +1,14 @@
-# Njiwa Android app
+# Luxeora Android app
 
 The native Android client is a Kotlin and Jetpack Compose application in `android/`. It connects to the existing Rust API and currently supports:
 
 - Product browsing, search, and images
 - Account signup and login
 - Cart quantity changes, removal, and checkout
-- Buyer order history and seller contact details
+- Buyer order history, seller contact details, and pending-order cancellation
+- Seller listing creation and incoming sales management
 
-Chat, seller listings and sales management, and password recovery are not yet implemented in the native client; use the web app for those flows. Signup verification is still completed through the verification link delivered by email.
+Product photo uploads, chat, and password recovery remain web-only. Signup verification is completed through the verification link delivered by email; open it in a browser, then return to the app to log in. Checkout creates orders for sellers; buyers and sellers arrange payment and delivery directly.
 
 ## Open and run
 

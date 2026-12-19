@@ -8,6 +8,48 @@ pub fn is_valid_address(address: &str) -> bool {
     Mailbox::from_str(address).is_ok()
 }
 
+pub fn validate_production_config() -> Result<(), String> {
+    if cfg!(debug_assertions) {
+        return Ok(());
+    }
+
+    let site_origin = required_env("SITE_ORIGIN")?;
+    validate_https_origin(&site_origin)?;
+
+    let host = required_env("SMTP_HOST")?;
+    if host.trim().is_empty() {
+        return Err("SMTP_HOST must not be empty".to_string());
+    }
+    AsyncSmtpTransport::<Tokio1Executor>::starttls_relay(&host)
+        .map_err(|e| format!("invalid SMTP host: {e}"))?;
+
+    let port = env::var("SMTP_PORT")
+        .unwrap_or_else(|_| "587".to_string())
+        .parse::<u16>()
+        .map_err(|_| "SMTP_PORT must be a valid port number".to_string())?;
+    if port == 0 {
+        return Err("SMTP_PORT must be greater than zero".to_string());
+    }
+
+    let from = required_env("SMTP_FROM")?;
+    Mailbox::from_str(&from).map_err(|e| format!("invalid SMTP_FROM: {e}"))?;
+
+    let username = required_env("SMTP_USERNAME")?;
+    if username.trim().is_empty() {
+        return Err("SMTP_USERNAME must not be empty".to_string());
+    }
+    let password = required_env("SMTP_PASSWORD")?;
+    if password.is_empty() {
+        return Err("SMTP_PASSWORD must not be empty".to_string());
+    }
+
+    if !parse_smtp_starttls(env::var("SMTP_USE_STARTTLS").ok().as_deref())? {
+        return Err("SMTP_USE_STARTTLS must be true in production".to_string());
+    }
+
+    Ok(())
+}
+
 pub async fn send_verification_email(to: &str, token: &str) -> Result<(), String> {
     let site_origin =
         std::env::var("SITE_ORIGIN").unwrap_or_else(|_| "http://127.0.0.1:8080".to_string());
@@ -17,9 +59,9 @@ pub async fn send_verification_email(to: &str, token: &str) -> Result<(), String
     );
     send_email(
         to,
-        "Verify your Njiwa email address",
+        "Verify your Luxeora email address",
         &format!(
-            "Verify your email address to create your Njiwa account:\n\n{verification_url}\n\nThis link expires in 24 hours. If you did not request this, you can ignore this email."
+            "Verify your email address to create your Luxeora account:\n\n{verification_url}\n\nThis link expires in 24 hours. If you did not request this, you can ignore this email."
         ),
     )
     .await
@@ -34,9 +76,9 @@ pub async fn send_password_reset_email(to: &str, token: &str) -> Result<(), Stri
     );
     send_email(
         to,
-        "Reset your Njiwa password",
+        "Reset your Luxeora password",
         &format!(
-            "A password reset was requested for your Njiwa account.\n\nChoose a new password here:\n{reset_url}\n\nThis link expires in 30 minutes. If you did not request this, you can ignore this email."
+            "A password reset was requested for your Luxeora account.\n\nChoose a new password here:\n{reset_url}\n\nThis link expires in 30 minutes. If you did not request this, you can ignore this email."
         ),
     )
     .await
@@ -105,9 +147,31 @@ fn parse_smtp_starttls(value: Option<&str>) -> Result<bool, String> {
         .map_err(|_| "SMTP_USE_STARTTLS must be true or false".to_string())
 }
 
+fn required_env(key: &str) -> Result<String, String> {
+    env::var(key).map_err(|_| format!("{key} is not configured"))
+}
+
+fn validate_https_origin(origin: &str) -> Result<(), String> {
+    let origin = origin.trim_end_matches('/');
+    let authority = origin
+        .strip_prefix("https://")
+        .filter(|authority| !authority.is_empty());
+    match authority {
+        Some(authority)
+            if !authority.contains('/')
+                && !authority.contains('?')
+                && !authority.contains('#')
+                && !authority.chars().any(char::is_whitespace) =>
+        {
+            Ok(())
+        }
+        _ => Err("SITE_ORIGIN must be an HTTPS origin without a path".to_string()),
+    }
+}
+
 #[cfg(test)]
 mod tests {
-    use super::parse_smtp_starttls;
+    use super::{parse_smtp_starttls, validate_https_origin};
 
     #[test]
     fn smtp_uses_starttls_by_default() {
@@ -119,5 +183,13 @@ mod tests {
         assert!(parse_smtp_starttls(Some("true")).unwrap());
         assert!(!parse_smtp_starttls(Some("false")).unwrap());
         assert!(parse_smtp_starttls(Some("sometimes")).is_err());
+    }
+
+    #[test]
+    fn production_site_origin_must_be_https_and_have_no_path() {
+        assert!(validate_https_origin("https://njiwa.example").is_ok());
+        assert!(validate_https_origin("https://njiwa.example/").is_ok());
+        assert!(validate_https_origin("http://njiwa.example").is_err());
+        assert!(validate_https_origin("https://njiwa.example/app").is_err());
     }
 }

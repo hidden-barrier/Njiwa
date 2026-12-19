@@ -1,6 +1,8 @@
 # API Reference
 
-Njiwa uses JSON request bodies and JSON responses. Authenticate protected routes with:
+Luxeora uses JSON request bodies and JSON responses. `GET /healthz` is an unauthenticated liveness endpoint and returns `204 No Content` while the API is serving requests; it does not check database readiness.
+
+Authenticate protected routes with:
 
 ```http
 Authorization: Bearer <JWT>

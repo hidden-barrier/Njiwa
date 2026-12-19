@@ -14,5 +14,5 @@ dependencyResolutionManagement {
     }
 }
 
-rootProject.name = "Njiwa"
+rootProject.name = "Luxeora"
 include(":app")

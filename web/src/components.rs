@@ -13,6 +13,19 @@ pub fn Field(label: &'static str, kind: &'static str, value: RwSignal<String>) -
             {label}
             <input
                 type=kind
+                autocomplete=match label {
+                    "Username" => "username",
+                    "First name" => "given-name",
+                    "Last name" => "family-name",
+                    "Phone" => "tel",
+                    "Email" => "email",
+                    "Password" => "current-password",
+                    "Create password" => "new-password",
+                    "New password (at least 8 characters)" => "new-password",
+                    "Confirm new password" => "new-password",
+                    _ => "off",
+                }
+                required
                 prop:value=move || value.get()
                 on:input=move |ev| value.set(event_target_value(&ev))
             />
@@ -74,20 +87,23 @@ pub fn Header() -> impl IntoView {
         }
     });
 
-    // "(2) Njiwa" in the tab title
+    // Include the unread count in the branded tab title.
     Effect::new(move |_| {
         let n = unread.get();
         document().set_title(&if n > 0 {
-            format!("({n}) Njiwa")
+            format!("({n}) Luxeora")
         } else {
-            "Njiwa".to_string()
+            "Luxeora".to_string()
         });
     });
 
     view! {
         <header class="topbar">
             <A href="/">
-                <span class="logo"><span class="logo-mark">"N"</span>"Njiwa"</span>
+                <span class="logo">
+                    <img class="logo-mark" src="/luxeora-app-icon.png" alt=""/>
+                    "Luxeora"
+                </span>
             </A>
             <nav aria-label="Main navigation">
                 <A href="/">"Shop"</A>
